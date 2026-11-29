@@ -1,0 +1,90 @@
+{
+  "schema_version": "1.0",
+  "theme_id": "sample_theme",
+  "title": "範例作品標題（如：赤壁賦）",
+  "source_work": "出處典籍",
+  "author": "作者（朝代）",
+  "era": "時代背景",
+  "summary": "全篇故事與主旨摘要",
+  "gsat_focus": [
+    "字詞活用與一詞多義",
+    "成語典故與修辭",
+    "人物性格與敘事筆法",
+    "情節因果與文意推論"
+  ],
+  "characters": [
+    {
+      "id": "char_a",
+      "name": "角色名稱",
+      "courtesy_or_title": "字號或頭銜",
+      "camp": "陣營或身分",
+      "personality": "性格特質描述",
+      "speaking_style": "說話口吻與古風白話規範",
+      "core_motivation": "核心動機與價值觀",
+      "avatar_color": "#9A3412"
+    }
+  ],
+  "acts": [
+    {
+      "act_number": 1,
+      "title": "第一幕｜幕名",
+      "setting": "時間、地點與情境氛圍",
+      "summary": "本幕摘要",
+      "active_character_ids": ["char_a"],
+      "segments": [
+        {
+          "id": "SAMPLE-1-01",
+          "speaker": "旁白",
+          "classical_text": "此處填入經典原文句子。",
+          "modern_translation": "此處填入白話語譯。",
+          "annotations": [
+            {
+              "term": "原文",
+              "reading": null,
+              "category": "重要詞義",
+              "explanation": "該詞在本句中的精準解釋。",
+              "exam_tip": "學測常見延伸提醒（選填）。"
+            }
+          ],
+          "commentary": null
+        }
+      ],
+      "act_commentary": null,
+      "exploration_quest": {
+        "title": "本幕探索任務標題",
+        "description": "引導學生向角色提問的任務說明",
+        "target_character_ids": ["char_a"],
+        "completion_criteria": "學生提問並理解某項核心動機或因果",
+        "key_concepts": ["核心關鍵詞1", "核心關鍵詞2"],
+        "suggested_questions": [
+          {
+            "character_id": "char_a",
+            "label": "建議提問標籤",
+            "question": "具體的建議提問內容？"
+          }
+        ],
+        "hint": "當學生卡關時顯示的引導提示。"
+      },
+      "quizzes": [
+        {
+          "id": "SAMPLE-Q-1-1",
+          "scope": "act",
+          "dimension": "字詞活用與一詞多義",
+          "question_type": "single",
+          "prompt": "示範測驗題目文字？",
+          "options": [
+            { "id": "A", "text": "選項 A" },
+            { "id": "B", "text": "選項 B" },
+            { "id": "C", "text": "選項 C" },
+            { "id": "D", "text": "選項 D" }
+          ],
+          "correct_option_ids": ["A"],
+          "explanation": "詳細解析說明為何選 A。",
+          "related_segment_ids": ["SAMPLE-1-01"]
+        }
+      ]
+    }
+  ],
+  "final_quizzes": [],
+  "knowledge_graph": null
+}

@@ -1,0 +1,26 @@
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Node
+node_modules/
+dist/
+.next/
+frontend/tsconfig.tsbuildinfo
+frontend/next-env.d.ts
+
+# Local Database
+backend/data/*.db*
+
+# OS / Editor
+.DS_Store
+Thumbs.db

@@ -1,0 +1,176 @@
+"""API request and response schemas."""
+
+from __future__ import annotations
+
+from typing import Literal
+from pydantic import BaseModel, Field
+
+from app.models.theme import (
+    CharacterProfile,
+    GSATDimension,
+    RelationEdge,
+    TextSegment,
+    ThemePack,
+)
+
+
+StudyMode = Literal["quest", "free"]
+
+
+class ThemeSummary(BaseModel):
+    theme_id: str
+    title: str
+    source_work: str
+    author: str
+    era: str
+    summary: str
+    act_count: int
+    character_count: int
+    has_knowledge_graph: bool
+
+
+class ProfileCreate(BaseModel):
+    nickname: str = Field(..., min_length=1, max_length=40)
+
+
+class ProfileModeUpdate(BaseModel):
+    study_mode: StudyMode
+
+
+class ProfileOut(BaseModel):
+    id: str
+    nickname: str
+    study_mode: StudyMode
+    created_at: str
+
+
+class EpistemicFilterTrace(BaseModel):
+    act_number: int
+    character_id: str
+    visible_segment_ids: list[str]
+    retrieved_segment_ids: list[str]
+    retrieval_strategy: str
+    visible_relation_count: int
+    blocked_spoiler_facts: list[str]
+
+
+class GuardrailAuditTrace(BaseModel):
+    llm_mode: str
+    programmatic_citation_check: Literal["PASS", "FILTERED_INVALID_IDS", "AUTO_ATTACHED"]
+    invalid_cited_ids_removed: list[str] = Field(default_factory=list)
+    spoiler_guardrail_status: Literal["PASS", "RETRIED_AND_FIXED", "BLOCKED_FALLBACK"]
+    retry_count: int = 0
+    guardrail_reason: str = ""
+    epistemic_filter: EpistemicFilterTrace
+
+
+class CitedSegmentOut(BaseModel):
+    id: str
+    classical_text: str
+    modern_translation: str
+    act_number: int
+
+
+class CharacterChatRequest(BaseModel):
+    profile_id: str
+    theme_id: str
+    act_number: int = Field(..., ge=1)
+    character_id: str
+    message: str = Field(..., min_length=1, max_length=600)
+
+
+class CharacterChatResponse(BaseModel):
+    character_id: str
+    character_name: str
+    badge: str = "💬 AI 角色演繹"
+    reply: str
+    cited_segments: list[CitedSegmentOut]
+    quest_completed: bool
+    quest_feedback: str
+    off_target_turns: int
+    should_show_hint: bool
+    hint_text: str | None = None
+    audit_trace: GuardrailAuditTrace
+
+
+class TutorChatRequest(BaseModel):
+    profile_id: str
+    theme_id: str
+    act_number: int = Field(..., ge=1)
+    question: str = Field(..., min_length=1, max_length=600)
+    quiz_id: str | None = None
+
+
+class TutorChatResponse(BaseModel):
+    badge: str = "🎓 AI 國文導師"
+    reply: str
+    cited_segments: list[CitedSegmentOut]
+    audit_note: str
+
+
+class QuizSubmissionRequest(BaseModel):
+    profile_id: str
+    theme_id: str
+    quiz_id: str
+    selected_option_ids: list[str] = Field(..., min_length=1)
+
+
+class QuizSubmissionResponse(BaseModel):
+    quiz_id: str
+    is_correct: bool
+    correct_option_ids: list[str]
+    explanation: str
+    dimension: GSATDimension
+    related_segments: list[CitedSegmentOut]
+
+
+class ActAdvanceRequest(BaseModel):
+    profile_id: str
+    theme_id: str
+    target_act: int = Field(..., ge=1)
+
+
+class ProgressStateOut(BaseModel):
+    profile_id: str
+    theme_id: str
+    study_mode: StudyMode
+    current_act: int
+    highest_unlocked_act: int
+    completed_quest_acts: list[int]
+    passed_quiz_acts: list[int]
+    off_target_turns_by_act: dict[int, int]
+    quiz_results: dict[str, bool]
+
+
+class DimensionMastery(BaseModel):
+    dimension: GSATDimension
+    attempted: int
+    correct: int
+    accuracy: float
+    status: Literal["尚未測驗", "待加強", "尚可", "精熟"]
+
+
+class SummaryReportOut(BaseModel):
+    profile_id: str
+    theme_id: str
+    study_mode: StudyMode
+    total_acts: int
+    completed_acts: int
+    total_quizzes: int
+    attempted_quizzes: int
+    correct_quizzes: int
+    overall_accuracy: float
+    dimensions: list[DimensionMastery]
+    recommended_review_acts: list[int]
+    tutor_summary: str
+
+
+class VisibleKnowledgeGraphOut(BaseModel):
+    act_number: int
+    nodes: list[CharacterProfile]
+    edges: list[RelationEdge]
+
+
+class ThemeDetailOut(BaseModel):
+    theme: ThemePack
+    visible_graphs_by_act: dict[int, VisibleKnowledgeGraphOut]

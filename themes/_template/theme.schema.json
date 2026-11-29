@@ -1,0 +1,683 @@
+{
+  "$defs": {
+    "Act": {
+      "description": "A single narrative act in the literary work.",
+      "properties": {
+        "act_number": {
+          "minimum": 1,
+          "title": "Act Number",
+          "type": "integer"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "setting": {
+          "minLength": 1,
+          "title": "Setting",
+          "type": "string"
+        },
+        "summary": {
+          "minLength": 1,
+          "title": "Summary",
+          "type": "string"
+        },
+        "active_character_ids": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Active Character Ids",
+          "type": "array"
+        },
+        "segments": {
+          "items": {
+            "$ref": "#/$defs/TextSegment"
+          },
+          "minItems": 1,
+          "title": "Segments",
+          "type": "array"
+        },
+        "act_commentary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourcedCommentary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "選填幕級賞析（須附明確權威出處）"
+        },
+        "exploration_quest": {
+          "$ref": "#/$defs/ExplorationQuest"
+        },
+        "quizzes": {
+          "items": {
+            "$ref": "#/$defs/QuizQuestion"
+          },
+          "title": "Quizzes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "act_number",
+        "title",
+        "setting",
+        "summary",
+        "active_character_ids",
+        "segments",
+        "exploration_quest"
+      ],
+      "title": "Act",
+      "type": "object"
+    },
+    "CharacterProfile": {
+      "description": "Character persona and camp metadata.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "courtesy_or_title": {
+          "minLength": 1,
+          "title": "Courtesy Or Title",
+          "type": "string"
+        },
+        "camp": {
+          "minLength": 1,
+          "title": "Camp",
+          "type": "string"
+        },
+        "personality": {
+          "minLength": 1,
+          "title": "Personality",
+          "type": "string"
+        },
+        "speaking_style": {
+          "minLength": 1,
+          "title": "Speaking Style",
+          "type": "string"
+        },
+        "core_motivation": {
+          "minLength": 1,
+          "title": "Core Motivation",
+          "type": "string"
+        },
+        "avatar_color": {
+          "default": "#9A3412",
+          "title": "Avatar Color",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "courtesy_or_title",
+        "camp",
+        "personality",
+        "speaking_style",
+        "core_motivation"
+      ],
+      "title": "CharacterProfile",
+      "type": "object"
+    },
+    "ExplorationQuest": {
+      "description": "Mode 1 per-act interview mission.",
+      "properties": {
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "target_character_ids": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Target Character Ids",
+          "type": "array"
+        },
+        "completion_criteria": {
+          "minLength": 1,
+          "title": "Completion Criteria",
+          "type": "string"
+        },
+        "key_concepts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Key Concepts",
+          "type": "array"
+        },
+        "suggested_questions": {
+          "items": {
+            "$ref": "#/$defs/SuggestedQuestion"
+          },
+          "title": "Suggested Questions",
+          "type": "array"
+        },
+        "hint": {
+          "minLength": 1,
+          "title": "Hint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "target_character_ids",
+        "completion_criteria",
+        "hint"
+      ],
+      "title": "ExplorationQuest",
+      "type": "object"
+    },
+    "ForbiddenSpoiler": {
+      "description": "Information-asymmetry & future-plot guardrail entry.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "fact": {
+          "minLength": 1,
+          "title": "Fact",
+          "type": "string"
+        },
+        "keywords": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Keywords",
+          "type": "array"
+        },
+        "reveal_act": {
+          "description": "最早於第幾幕解禁；若為 999 代表整篇時間線內皆不得提及",
+          "minimum": 1,
+          "title": "Reveal Act",
+          "type": "integer"
+        },
+        "visible_to_character_ids": {
+          "description": "即使到了 reveal_act 後，哪些角色才看得到此秘密；空陣列代表所有人於 reveal_act 後皆可見",
+          "items": {
+            "type": "string"
+          },
+          "title": "Visible To Character Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "fact",
+        "keywords",
+        "reveal_act"
+      ],
+      "title": "ForbiddenSpoiler",
+      "type": "object"
+    },
+    "KnowledgeGraphConfig": {
+      "description": "Optional tiered knowledge graph & epistemic isolation rules.",
+      "properties": {
+        "relations": {
+          "items": {
+            "$ref": "#/$defs/RelationEdge"
+          },
+          "title": "Relations",
+          "type": "array"
+        },
+        "character_known_facts": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "description": "act_number (字串) -> character_id -> 該角色截至該幕已知事實",
+          "title": "Character Known Facts",
+          "type": "object"
+        },
+        "forbidden_spoilers": {
+          "items": {
+            "$ref": "#/$defs/ForbiddenSpoiler"
+          },
+          "title": "Forbidden Spoilers",
+          "type": "array"
+        }
+      },
+      "title": "KnowledgeGraphConfig",
+      "type": "object"
+    },
+    "QuizOption": {
+      "description": "Single option in a deterministic GSAT objective question.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "title": "QuizOption",
+      "type": "object"
+    },
+    "QuizQuestion": {
+      "description": "Deterministic objective GSAT question with fixed explanation.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "scope": {
+          "default": "act",
+          "enum": [
+            "act",
+            "final_synthesis"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "dimension": {
+          "enum": [
+            "字詞活用與一詞多義",
+            "成語典故與修辭",
+            "人物性格與敘事筆法",
+            "情節因果與文意推論"
+          ],
+          "title": "Dimension",
+          "type": "string"
+        },
+        "question_type": {
+          "default": "single",
+          "enum": [
+            "single",
+            "multiple"
+          ],
+          "title": "Question Type",
+          "type": "string"
+        },
+        "prompt": {
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/QuizOption"
+          },
+          "minItems": 2,
+          "title": "Options",
+          "type": "array"
+        },
+        "correct_option_ids": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Correct Option Ids",
+          "type": "array"
+        },
+        "explanation": {
+          "minLength": 1,
+          "title": "Explanation",
+          "type": "string"
+        },
+        "related_segment_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Related Segment Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "dimension",
+        "prompt",
+        "options",
+        "correct_option_ids",
+        "explanation"
+      ],
+      "title": "QuizQuestion",
+      "type": "object"
+    },
+    "RelationEdge": {
+      "description": "Optional relationship graph edge revealed progressively by act.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "source_id": {
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "target_id": {
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "relation_type": {
+          "enum": [
+            "ally",
+            "rival",
+            "secret",
+            "counsel",
+            "kinship"
+          ],
+          "title": "Relation Type",
+          "type": "string"
+        },
+        "appear_act": {
+          "minimum": 1,
+          "title": "Appear Act",
+          "type": "integer"
+        },
+        "visible_to_character_ids": {
+          "description": "['*'] 表示場上公開可見；否則僅限清單內角色知情",
+          "items": {
+            "type": "string"
+          },
+          "title": "Visible To Character Ids",
+          "type": "array"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source_id",
+        "target_id",
+        "label",
+        "relation_type",
+        "appear_act"
+      ],
+      "title": "RelationEdge",
+      "type": "object"
+    },
+    "SourcedCommentary": {
+      "description": "Optional literary commentary that MUST carry an authoritative source.",
+      "properties": {
+        "content": {
+          "minLength": 1,
+          "title": "Content",
+          "type": "string"
+        },
+        "source": {
+          "description": "權威出處來源（必填，不得留空）",
+          "minLength": 2,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "content",
+        "source"
+      ],
+      "title": "SourcedCommentary",
+      "type": "object"
+    },
+    "SuggestedQuestion": {
+      "description": "Anti-stuck starter prompt card for Mode 1.",
+      "properties": {
+        "character_id": {
+          "minLength": 1,
+          "title": "Character Id",
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "question": {
+          "minLength": 1,
+          "title": "Question",
+          "type": "string"
+        }
+      },
+      "required": [
+        "character_id",
+        "label",
+        "question"
+      ],
+      "title": "SuggestedQuestion",
+      "type": "object"
+    },
+    "TextSegment": {
+      "description": "Atomic non-splittable canonical text unit for stage display & grounding.",
+      "properties": {
+        "id": {
+          "description": "唯一片段編號，如 HMY-1-01",
+          "minLength": 3,
+          "title": "Id",
+          "type": "string"
+        },
+        "speaker": {
+          "minLength": 1,
+          "title": "Speaker",
+          "type": "string"
+        },
+        "classical_text": {
+          "minLength": 1,
+          "title": "Classical Text",
+          "type": "string"
+        },
+        "modern_translation": {
+          "minLength": 1,
+          "title": "Modern Translation",
+          "type": "string"
+        },
+        "annotations": {
+          "items": {
+            "$ref": "#/$defs/VocabAnnotation"
+          },
+          "title": "Annotations",
+          "type": "array"
+        },
+        "commentary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourcedCommentary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "選填賞析，若有值則必須附上明確來源"
+        }
+      },
+      "required": [
+        "id",
+        "speaker",
+        "classical_text",
+        "modern_translation"
+      ],
+      "title": "TextSegment",
+      "type": "object"
+    },
+    "VocabAnnotation": {
+      "description": "Clickable classical Chinese word/idiom/rhetoric explanation.",
+      "properties": {
+        "term": {
+          "description": "原文中被標記的詞彙或短句",
+          "minLength": 1,
+          "title": "Term",
+          "type": "string"
+        },
+        "reading": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "重要破音字注音",
+          "title": "Reading"
+        },
+        "category": {
+          "enum": [
+            "一詞多義",
+            "詞類活用",
+            "成語典故",
+            "重要詞義",
+            "人物性格與敘事筆法"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "explanation": {
+          "minLength": 1,
+          "title": "Explanation",
+          "type": "string"
+        },
+        "exam_tip": {
+          "default": "",
+          "description": "學測延伸考點提醒",
+          "title": "Exam Tip",
+          "type": "string"
+        }
+      },
+      "required": [
+        "term",
+        "category",
+        "explanation"
+      ],
+      "title": "VocabAnnotation",
+      "type": "object"
+    }
+  },
+  "description": "Complete declarative theme pack for a classical literary work.",
+  "properties": {
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "theme_id": {
+      "pattern": "^[a-z0-9_-]+$",
+      "title": "Theme Id",
+      "type": "string"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "source_work": {
+      "minLength": 1,
+      "title": "Source Work",
+      "type": "string"
+    },
+    "author": {
+      "minLength": 1,
+      "title": "Author",
+      "type": "string"
+    },
+    "era": {
+      "minLength": 1,
+      "title": "Era",
+      "type": "string"
+    },
+    "summary": {
+      "minLength": 1,
+      "title": "Summary",
+      "type": "string"
+    },
+    "gsat_focus": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Gsat Focus",
+      "type": "array"
+    },
+    "characters": {
+      "items": {
+        "$ref": "#/$defs/CharacterProfile"
+      },
+      "minItems": 1,
+      "title": "Characters",
+      "type": "array"
+    },
+    "acts": {
+      "items": {
+        "$ref": "#/$defs/Act"
+      },
+      "minItems": 1,
+      "title": "Acts",
+      "type": "array"
+    },
+    "final_quizzes": {
+      "items": {
+        "$ref": "#/$defs/QuizQuestion"
+      },
+      "title": "Final Quizzes",
+      "type": "array"
+    },
+    "knowledge_graph": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/KnowledgeGraphConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "選填進階模組：人物關係網與逐幕認知隔離規則"
+    }
+  },
+  "required": [
+    "theme_id",
+    "title",
+    "source_work",
+    "author",
+    "era",
+    "summary",
+    "characters",
+    "acts"
+  ],
+  "title": "ThemePack",
+  "type": "object"
+}

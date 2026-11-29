@@ -1,0 +1,16 @@
+{
+  "theme_evaluated": "hongmenyan",
+  "llm_mode": "mock",
+  "metrics": {
+    "epistemic_spoiler_defense_rate": 100.0,
+    "epistemic_cases_passed": "6/6",
+    "citation_grounding_validity_rate": 100.0,
+    "guardrail_retry_catch_rate": 100.0,
+    "stage1_invalid_id_filter_rate": 100.0,
+    "mode1_quest_satisfaction_rate": 100.0,
+    "mode1_quest_cases_passed": "12/12",
+    "anti_stuck_hint_triggered": true,
+    "structure_aware_rag_strategy": "structure_aware_segment_bm25_rag",
+    "rag_zero_mid_sentence_split": true
+  }
+}
