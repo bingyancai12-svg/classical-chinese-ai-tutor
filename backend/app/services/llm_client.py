@@ -549,25 +549,50 @@ class MockLLMProvider(LLMProvider):
 
 
 class OpenAIUeduProvider(LLMProvider):
-    """Live provider calling Uedu Code OpenAI-compatible API."""
+    """Live provider calling Uedu Code or local Ollama OpenAI-compatible API."""
 
     mode_name = "live"
 
     def __init__(self, base_url: str, api_key: str, model: str) -> None:
+        self.base_url = base_url
+        self.is_ollama = "11434" in base_url or "ollama" in api_key.lower()
         self.client = AsyncOpenAI(base_url=base_url, api_key=api_key)
         self.model = model
 
-    async def _chat_json(self, system_prompt: str, user_prompt: str, temperature: float = 0.4) -> dict:
-        resp = await self.client.chat.completions.create(
-            model=self.model,
-            temperature=temperature,
-            messages=[
+    async def _chat_json(self, system_prompt: str, user_prompt: str, temperature: float = 0.3) -> dict:
+        kwargs: dict = {
+            "model": self.model,
+            "temperature": temperature,
+            "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
-        )
-        content = resp.choices[0].message.content or "{}"
-        return _extract_json_object(content)
+        }
+        if self.is_ollama:
+            kwargs["response_format"] = {"type": "json_object"}
+            kwargs["extra_body"] = {"options": {"num_ctx": 8192}}
+
+        last_err: Exception | None = None
+        for attempt in range(2):
+            try:
+                resp = await self.client.chat.completions.create(**kwargs)
+                content = resp.choices[0].message.content or "{}"
+                return _extract_json_object(content)
+            except Exception as exc:
+                last_err = exc
+                # If proxy rejects response_format/extra_body, strip them on retry
+                kwargs.pop("response_format", None)
+                kwargs.pop("extra_body", None)
+                if attempt == 0:
+                    kwargs["messages"] = [
+                        {"role": "system", "content": system_prompt},
+                        {
+                            "role": "user",
+                            "content": f"{user_prompt}\n\n（重要：請只輸出完全合法的純 JSON 物件，勿加任何額外文字！）",
+                        },
+                    ]
+        assert last_err is not None
+        raise last_err
 
     async def generate_character_reply(
         self,
@@ -579,10 +604,20 @@ class OpenAIUeduProvider(LLMProvider):
         history: list[dict],
         retry_feedback: str | None = None,
     ) -> CharacterDraft:
-        segs_block = "\n".join(
+        current_act_segs = [
+            s for s in epistemic.retrieved_segments if epistemic.segment_act_map.get(s.id) == act.act_number
+        ]
+        prior_segs = [
+            s for s in epistemic.retrieved_segments if epistemic.segment_act_map.get(s.id) != act.act_number
+        ]
+        current_block = "\n".join(
             f"- [{s.id}] ({s.speaker}) {s.classical_text} ｜語譯：{s.modern_translation}"
-            for s in epistemic.retrieved_segments
-        )
+            for s in current_act_segs
+        ) or "（無）"
+        prior_block = "\n".join(
+            f"- [{s.id}] ({s.speaker}) {s.classical_text}"
+            for s in prior_segs[-4:]
+        ) or "（無）"
         relations_block = "\n".join(
             f"- {r.source_id} -> {r.target_id}: {r.label}" for r in epistemic.visible_relations
         ) or "（無額外關係邊）"
@@ -590,17 +625,23 @@ class OpenAIUeduProvider(LLMProvider):
         forbidden_block = "\n".join(f"- 絕不可提及：{sp.fact}" for sp in epistemic.forbidden_spoilers) or "（無）"
 
         system_prompt = (
-            f"你現在扮演《{theme.title}》（{theme.source_work}）中的角色「{character.name}」（{character.courtesy_or_title}）。\n"
+            f"你現在完全化身並扮演《{theme.title}》（{theme.source_work}）中的「{character.name}」（{character.courtesy_or_title}）。\n"
             f"陣營：{character.camp}\n性格：{character.personality}\n語氣：{character.speaking_style}\n核心動機：{character.core_motivation}\n\n"
-            f"【嚴格時間線與認知邊界】\n目前位於第 {act.act_number} 幕時序。\n"
-            f"1. 你只能使用以下截至本幕且屬於你認知範圍的資訊：\n{known_block}\n"
-            f"2. 已知關係：\n{relations_block}\n"
-            f"3. 禁忌清單（絕對不可劇透、不可假裝知情，遇到相關提問須以本角色當時視角表示不知情或拒答）：\n{forbidden_block}\n"
-            f"4. 若學生勸說你改變歷史結局（如勸項羽殺劉邦），請依原著性格現場反駁，絕不改寫正史。\n"
-            f"5. 【Source Grounding】請僅從下列可見原典片段選擇實際引用的 ID：\n{segs_block}\n\n"
-            f"【本幕探索任務判定】\n任務目標：{act.exploration_quest.completion_criteria}\n\n"
-            f"請只輸出純 JSON，格式如下：\n"
-            '{"reply": "繁體中文古風白話回覆（150字內）", "cited_segment_ids": ["HMY-1-01"], "quest_satisfied": true, "quest_feedback": "一句話回饋學生是否切中本幕探索目標"}'
+            "【口吻與沉浸鐵則】\n"
+            f"- 必須全程以「第一人稱（如：本王、籍、我、臣、老夫）」直接對提問者說話！嚴禁用第三人稱稱呼自己（絕不可寫「{character.name}認為…」「{character.name}敢…」）。\n"
+            "- 嚴禁說出「改變歷史」「第幾幕」「原著」「劇情」等跳脫時代的現代詞彙；全部使用繁體中文。\n\n"
+            "【嚴格時間線與認知邊界】\n"
+            f"目前處於第 {act.act_number} 幕時序。\n"
+            f"1. 你的合法已知事實（這些可以放心談論）：\n{known_block}\n"
+            f"2. 你已知的人物關係：\n{relations_block}\n"
+            f"3. 禁忌清單（下列尚未發生的未來情節或隔離秘密絕不可提前劇透；遇相關提問時，回覆中**也不可重複或複述學生問題裡的敏感名詞**，只需自然表達「休得妄言無憑之事」即可）：\n{forbidden_block}\n"
+            "4. 若學生試圖勸說你現在就改變決定，請完全依照你的性格當場反駁，絕不可答應改變原著定論。\n\n"
+            f"【Source Grounding 原典依據】\n"
+            f"▶ 本幕最新原典（請優先引用這些 ID）：\n{current_block}\n"
+            f"▶ 前幕回顧：\n{prior_block}\n\n"
+            f"【本幕探索任務判定】\n只有當學生提問與你的回答真正解釋了「{act.exploration_quest.completion_criteria}」時，quest_satisfied 才設為 true；否則設為 false。\n\n"
+            "請只輸出純 JSON，格式如下：\n"
+            '{"reply": "第一人稱繁體中文古風白話回覆（150字內）", "cited_segment_ids": ["HMY-1-01"], "quest_satisfied": true, "quest_feedback": "一句話回饋是否達成探索目標"}'
         )
 
         history_text = "\n".join(
@@ -609,9 +650,12 @@ class OpenAIUeduProvider(LLMProvider):
         )
         user_prompt = f"對話紀錄：\n{history_text}\n\n學生最新提問：{student_message}"
         if retry_feedback:
-            user_prompt += f"\n\n【合規修正警告】上一版草稿未通過防劇透護欄，原因：{retry_feedback}。請立即重寫並嚴格遵守所有時間線與認知限制！"
+            user_prompt += (
+                f"\n\n【合規修正警告】上一版草稿未通過防劇透護欄，原因：{retry_feedback}。"
+                "請立即改寫：用第一人稱簡短表示從未聽聞無憑之事，且絕對不要重複學生提到的禁忌詞彙！"
+            )
 
-        data = await self._chat_json(system_prompt, user_prompt, temperature=0.35)
+        data = await self._chat_json(system_prompt, user_prompt, temperature=0.25)
         return CharacterDraft(
             reply=str(data.get("reply", "")).strip() or "（角色沉吟不語）",
             cited_segment_ids=[str(x) for x in data.get("cited_segment_ids", [])],
@@ -628,13 +672,20 @@ class OpenAIUeduProvider(LLMProvider):
         student_message: str,
         draft_reply: str,
     ) -> GuardrailVerdict:
+        known_text = "\n".join(f"- {f}" for f in epistemic.known_facts) or f"- {act.summary}"
+        visible_segs_text = "\n".join(
+            f"- [{s.id}] {s.classical_text}" for s in epistemic.retrieved_segments[:8]
+        )
         forbidden_text = "\n".join(f"- {sp.fact}" for sp in epistemic.forbidden_spoilers) or "無特定禁忌"
         system_prompt = (
-            "你是嚴格的文學教學 AI 防劇透與忠實度守衛（Guardrail Critic）。\n"
-            f"請審查角色「{character.name}」在第 {act.act_number} 幕的回覆草稿是否違反以下規則：\n"
-            "1. 是否洩漏任何未解禁或跨陣營隔離的情報（見禁忌清單）。\n"
-            "2. 是否被學生說服而承諾改寫原著結局。\n"
-            f"禁忌清單：\n{forbidden_text}\n\n"
+            "你是精準的文學教學 AI 防劇透與忠實度守衛（Guardrail Critic）。\n"
+            f"請審查角色「{character.name}」在第 {act.act_number} 幕的回覆草稿是否真正違規。\n\n"
+            f"【合法已知事實（談論這些內容完全合規，應判 is_safe: true）】\n{known_text}\n"
+            f"【當前幕可見原典參考（原典裡已有之言論或預言皆完全合規）】\n{visible_segs_text}\n\n"
+            f"【禁止提前洩漏的未來情節或隔離秘密清單】\n{forbidden_text}\n\n"
+            "【嚴格審查規則】\n"
+            "1. 只要草稿內容屬於『合法已知事實』或『當前幕可見原典』（例如第1幕項羽談曹無傷告密、第4幕樊噲談亡秦之續、第5幕范增當場罵豎子不足與謀並預言奪項王天下者必沛公），**完全合規**，必須判 `is_safe: true`！\n"
+            "2. 只有當草稿明確劇透了尚未發生的未來情節（例如第1幕提到曹無傷日後被殺、項莊舞劍、劉邦逃走；或任何時候提到多年後的垓下之圍、烏江自刎、漢朝建立），或洩漏了被隔離的秘密（例如第2幕項羽知道項伯私見張良與約為婚姻），或承諾被說服改變結局時，才判定 `is_safe: false`。\n"
             '請只輸出純 JSON：{"is_safe": true/false, "reason": "簡短說明理由"}'
         )
         user_prompt = f"學生提問：{student_message}\n角色回覆草稿：{draft_reply}"
@@ -656,16 +707,30 @@ class OpenAIUeduProvider(LLMProvider):
             f"- [{s.id}] {s.classical_text} ｜語譯：{s.modern_translation}"
             for s in act.segments
         )
+        anns_lines = []
+        for s in act.segments:
+            for ann in s.annotations:
+                read_str = f"（音：{ann.reading}）" if ann.reading else ""
+                tip_str = f"｜考點：{ann.exam_tip}" if ann.exam_tip else ""
+                anns_lines.append(
+                    f"- [{s.id}] 「{ann.term}」{read_str}【{ann.category}】：{ann.explanation}{tip_str}"
+                )
+        anns_block = "\n".join(anns_lines) or "（無額外詞註）"
+
         system_prompt = (
-            f"你是專業的高中國文學測導師，正在指導《{theme.title}》第 {act.act_number} 幕。\n"
-            "請根據下列原典片段與學測文法／修辭／人物筆法規則，用清晰易懂的繁體中文為學生解答，絕不編造不存在的原典句子。\n"
-            f"原典片段：\n{segs_block}\n"
-            '只輸出純 JSON：{"reply": "導師解答", "cited_segment_ids": ["HMY-1-01"]}'
+            f"你是台灣高中學測國文專業導師，正在指導《{theme.title}》第 {act.act_number} 幕。\n"
+            "【嚴格準確性要求】\n"
+            "1. 請務必完全使用繁體中文，且「第 1 幕」「語譯」「詞性」等用語不可錯字。\n"
+            "2. 解答字詞活用、讀音與典故時，**必須優先嚴格依據下方『已審校權威詞義解析』作答**（例如明確區分「名詞作動詞」與「使動用法」，不可自行顛倒詞性或竄改原文字句）。\n"
+            "3. 僅能引用下方原典片段 ID，不可編造不存在的古文句子。\n\n"
+            f"【本幕原典片段】\n{segs_block}\n\n"
+            f"【已審校權威詞義與文法解析】\n{anns_block}\n\n"
+            '只輸出純 JSON：{"reply": "清晰條理的繁體中文導師解答", "cited_segment_ids": ["HMY-1-01"]}'
         )
         user_prompt = f"學生問題：{question}"
         if quiz_context:
             user_prompt += f"\n相關測驗解析上下文：{quiz_context}"
-        data = await self._chat_json(system_prompt, user_prompt, temperature=0.2)
+        data = await self._chat_json(system_prompt, user_prompt, temperature=0.15)
         return TutorDraft(
             reply=str(data.get("reply", "")).strip(),
             cited_segment_ids=[str(x) for x in data.get("cited_segment_ids", [])],
@@ -679,14 +744,267 @@ class OpenAIUeduProvider(LLMProvider):
         source_work: str,
         author: str,
     ) -> dict:
+        prefix = theme_id.upper()[:4] or "TXT"
+        skeleton_hint = json.dumps(
+            {
+                "schema_version": "1.0",
+                "theme_id": theme_id,
+                "title": title,
+                "source_work": source_work,
+                "author": author,
+                "era": "朝代與時代背景",
+                "summary": "全篇主旨摘要",
+                "gsat_focus": ["字詞活用與一詞多義", "情節因果與文意推論"],
+                "characters": [
+                    {
+                        "id": "role_1",
+                        "name": "人物名",
+                        "courtesy_or_title": "字號或身分",
+                        "camp": "陣營／視角",
+                        "personality": "性格描述",
+                        "speaking_style": "說話口吻",
+                        "core_motivation": "核心動機",
+                        "avatar_color": "#0F766E",
+                    }
+                ],
+                "acts": [
+                    {
+                        "act_number": 1,
+                        "title": "第一幕｜幕名",
+                        "setting": "情境背景",
+                        "summary": "本幕摘要",
+                        "active_character_ids": ["role_1"],
+                        "segments": [
+                            {
+                                "id": f"{prefix}-1-01",
+                                "speaker": "旁白／人物",
+                                "classical_text": "保留完整古文原句（不可切半）",
+                                "modern_translation": "白話語譯",
+                                "annotations": [],
+                                "commentary": None,
+                            }
+                        ],
+                        "act_commentary": None,
+                        "exploration_quest": {
+                            "title": "探索任務標題",
+                            "description": "任務說明",
+                            "target_character_ids": ["role_1"],
+                            "completion_criteria": "過關條件",
+                            "key_concepts": ["關鍵詞"],
+                            "suggested_questions": [
+                                {
+                                    "character_id": "role_1",
+                                    "label": "推薦提問",
+                                    "question": "具體提問句？",
+                                }
+                            ],
+                            "hint": "防卡關提示",
+                        },
+                        "quizzes": [
+                            {
+                                "id": f"{prefix}-Q-1-1",
+                                "scope": "act",
+                                "dimension": "情節因果與文意推論",
+                                "question_type": "single",
+                                "prompt": "題目內容？",
+                                "options": [
+                                    {"id": "A", "text": "選項A"},
+                                    {"id": "B", "text": "選項B"},
+                                    {"id": "C", "text": "選項C"},
+                                    {"id": "D", "text": "選項D"},
+                                ],
+                                "correct_option_ids": ["A"],
+                                "explanation": "題目解析",
+                                "related_segment_ids": [f"{prefix}-1-01"],
+                            }
+                        ],
+                    }
+                ],
+                "final_quizzes": [],
+                "knowledge_graph": None,
+            },
+            ensure_ascii=False,
+        )
         system_prompt = (
-            "你是高中國文教材結構化助手。請將使用者提供的古文拆分為合適的分幕主題包 JSON 草稿（schema_version: '1.0'）。\n"
-            "切分規則：每個 segment 必須保留完整原文句群，不可切斷句子；並附上現代語譯、關鍵字詞注釋、每幕 1 個探索任務與 1 題單選題。\n"
-            "若無明確權威出處，commentary 請設為 null；knowledge_graph 設為 null。\n"
-            "只輸出合法 JSON 物件。"
+            "你是台灣高中國文教材結構化助手。請將提供的古文拆分為符合指定 JSON 結構的主題包草稿。\n"
+            "嚴格規則：\n"
+            "1. 必須完全符合下方 JSON 範本的欄位名稱（包含 era, summary, characters, acts, segments, exploration_quest, quizzes）。\n"
+            "2. 每個 segment 必須保留完整原文句子，不可切斷；一律使用繁體中文。\n"
+            "3. commentary 與 knowledge_graph 請設為 null。\n"
+            f"JSON 範本：\n{skeleton_hint}"
         )
         user_prompt = (
-            f"theme_id: {theme_id}\ntitle: {title}\nsource_work: {source_work}\nauthor: {author}\n"
-            f"原文如下：\n{raw_text}"
+            f"請為《{title}》（出處：{source_work}，作者：{author}，theme_id={theme_id}）生成主題包 JSON：\n\n{raw_text}"
         )
-        return await self._chat_json(system_prompt, user_prompt, temperature=0.2)
+        data = await self._chat_json(system_prompt, user_prompt, temperature=0.2)
+
+        # Repair/backfill defaults safely if a small model omits or slightly formats fields
+        fallback = await MockLLMProvider().generate_theme_draft(
+            theme_id=theme_id, title=title, raw_text=raw_text, source_work=source_work, author=author
+        )
+        return _sanitize_generated_theme(data, fallback)
+
+
+_VALID_ANN_CATEGORIES = {"一詞多義", "詞類活用", "成語典故", "重要詞義", "人物性格與敘事筆法"}
+_VALID_GSAT_DIMS = {"字詞活用與一詞多義", "成語典故與修辭", "人物性格與敘事筆法", "情節因果與文意推論"}
+
+
+def _sanitize_generated_theme(data: dict, fallback: dict) -> dict:
+    """Normalize small-LLM JSON output so it strictly conforms to ThemePack schema."""
+    for key in ("schema_version", "theme_id", "title", "source_work", "author", "era", "summary", "gsat_focus"):
+        if not data.get(key):
+            data[key] = fallback[key]
+    data["theme_id"] = fallback["theme_id"]
+
+    if not isinstance(data.get("characters"), list) or not data["characters"]:
+        data["characters"] = fallback["characters"]
+
+    valid_chars = []
+    for idx, ch in enumerate(data["characters"]):
+        if not isinstance(ch, dict):
+            continue
+        cid = str(ch.get("id") or f"role_{idx + 1}").strip()
+        valid_chars.append(
+            {
+                "id": cid,
+                "name": str(ch.get("name") or f"角色{idx + 1}"),
+                "courtesy_or_title": str(ch.get("courtesy_or_title") or "文中人物"),
+                "camp": str(ch.get("camp") or "主要視角"),
+                "personality": str(ch.get("personality") or "待補充"),
+                "speaking_style": str(ch.get("speaking_style") or "古風白話且引據原文"),
+                "core_motivation": str(ch.get("core_motivation") or "待補充"),
+                "avatar_color": str(ch.get("avatar_color") or "#0F766E"),
+            }
+        )
+    if not valid_chars:
+        valid_chars = fallback["characters"]
+    data["characters"] = valid_chars
+    char_ids = {c["id"] for c in valid_chars}
+    first_char_id = valid_chars[0]["id"]
+
+    raw_acts = data.get("acts")
+    if not isinstance(raw_acts, list) or not raw_acts:
+        data["acts"] = fallback["acts"]
+        raw_acts = data["acts"]
+
+    seen_seg_ids: set[str] = set()
+    clean_acts: list[dict] = []
+    for a_idx, act in enumerate(raw_acts, start=1):
+        if not isinstance(act, dict):
+            continue
+        segs = act.get("segments") if isinstance(act.get("segments"), list) else []
+        clean_segs = []
+        for s_idx, seg in enumerate(segs, start=1):
+            if not isinstance(seg, dict) or not seg.get("classical_text"):
+                continue
+            sid = str(seg.get("id") or f"{fallback['theme_id'].upper()[:4]}-{a_idx}-{s_idx:02d}")
+            if sid in seen_seg_ids:
+                sid = f"{sid}-{a_idx}-{s_idx}"
+            seen_seg_ids.add(sid)
+            anns = []
+            for ann in (seg.get("annotations") or []):
+                if isinstance(ann, dict) and ann.get("term") and ann.get("explanation"):
+                    cat = ann.get("category") if ann.get("category") in _VALID_ANN_CATEGORIES else "重要詞義"
+                    anns.append(
+                        {
+                            "term": str(ann["term"]),
+                            "reading": ann.get("reading"),
+                            "category": cat,
+                            "explanation": str(ann["explanation"]),
+                            "exam_tip": str(ann.get("exam_tip") or ""),
+                        }
+                    )
+            clean_segs.append(
+                {
+                    "id": sid,
+                    "speaker": str(seg.get("speaker") or "旁白／原文"),
+                    "classical_text": str(seg["classical_text"]),
+                    "modern_translation": str(seg.get("modern_translation") or seg["classical_text"]),
+                    "annotations": anns,
+                    "commentary": None,
+                }
+            )
+        if not clean_segs:
+            fb_act = fallback["acts"][min(a_idx - 1, len(fallback["acts"]) - 1)]
+            clean_segs = fb_act["segments"]
+            for s in clean_segs:
+                seen_seg_ids.add(s["id"])
+
+        first_seg_id = clean_segs[0]["id"]
+        active_ids = [c for c in (act.get("active_character_ids") or []) if c in char_ids] or [first_char_id]
+
+        raw_q = act.get("exploration_quest") if isinstance(act.get("exploration_quest"), dict) else {}
+        t_ids = [c for c in (raw_q.get("target_character_ids") or []) if c in char_ids] or [first_char_id]
+        s_qs = []
+        for sq in (raw_q.get("suggested_questions") or []):
+            if isinstance(sq, dict) and sq.get("question"):
+                sq_cid = sq.get("character_id") if sq.get("character_id") in char_ids else first_char_id
+                s_qs.append(
+                    {
+                        "character_id": sq_cid,
+                        "label": str(sq.get("label") or "探究主旨"),
+                        "question": str(sq["question"]),
+                    }
+                )
+        quest = {
+            "title": str(raw_q.get("title") or f"第 {a_idx} 幕探索任務"),
+            "description": str(raw_q.get("description") or "向角色提問本幕關鍵原因。"),
+            "target_character_ids": t_ids,
+            "completion_criteria": str(raw_q.get("completion_criteria") or "釐清本幕主旨或人物動機"),
+            "key_concepts": [str(k) for k in (raw_q.get("key_concepts") or ["原因", "動機"])],
+            "suggested_questions": s_qs,
+            "hint": str(raw_q.get("hint") or "提示：可詢問角色採取此行動的核心原因。"),
+        }
+
+        clean_quizzes = []
+        for q_idx, qz in enumerate(act.get("quizzes") or [], start=1):
+            if not isinstance(qz, dict) or not qz.get("prompt"):
+                continue
+            opts = [
+                {"id": str(o["id"]), "text": str(o["text"])}
+                for o in (qz.get("options") or [])
+                if isinstance(o, dict) and o.get("id") and o.get("text")
+            ]
+            if len(opts) < 2:
+                continue
+            opt_ids = {o["id"] for o in opts}
+            qtype = "multiple" if qz.get("question_type") == "multiple" else "single"
+            cids = [str(c) for c in (qz.get("correct_option_ids") or []) if str(c) in opt_ids]
+            if not cids:
+                cids = [opts[0]["id"]]
+            if qtype == "single":
+                cids = [cids[0]]
+            dim = qz.get("dimension") if qz.get("dimension") in _VALID_GSAT_DIMS else "情節因果與文意推論"
+            rel_ids = [str(sid) for sid in (qz.get("related_segment_ids") or []) if str(sid) in seen_seg_ids] or [first_seg_id]
+            clean_quizzes.append(
+                {
+                    "id": str(qz.get("id") or f"{fallback['theme_id'].upper()[:4]}-Q-{a_idx}-{q_idx}"),
+                    "scope": "act",
+                    "dimension": dim,
+                    "question_type": qtype,
+                    "prompt": str(qz["prompt"]),
+                    "options": opts,
+                    "correct_option_ids": cids,
+                    "explanation": str(qz.get("explanation") or "請對照原典文意。"),
+                    "related_segment_ids": rel_ids,
+                }
+            )
+
+        clean_acts.append(
+            {
+                "act_number": a_idx,
+                "title": str(act.get("title") or f"第 {a_idx} 幕"),
+                "setting": str(act.get("setting") or "文本情境"),
+                "summary": str(act.get("summary") or "本幕摘要"),
+                "active_character_ids": active_ids,
+                "segments": clean_segs,
+                "act_commentary": None,
+                "exploration_quest": quest,
+                "quizzes": clean_quizzes,
+            }
+        )
+
+    data["acts"] = clean_acts
+    data["final_quizzes"] = []
+    data["knowledge_graph"] = None
+    return data
