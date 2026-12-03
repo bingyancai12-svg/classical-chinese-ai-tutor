@@ -6,11 +6,15 @@ import json
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from openai import AsyncOpenAI
 
 from app.models.theme import Act, CharacterProfile, ThemePack
 from app.services.theme_loader import EpistemicContext
+
+if TYPE_CHECKING:
+    from app.config import Settings
 
 
 @dataclass
@@ -1008,3 +1012,14 @@ def _sanitize_generated_theme(data: dict, fallback: dict) -> dict:
     data["final_quizzes"] = []
     data["knowledge_graph"] = None
     return data
+
+
+def build_llm_provider(settings: Settings) -> LLMProvider:
+    """Instantiate the configured LLM provider (mock, local Ollama, or Uedu API)."""
+    if settings.llm_mode == "live":
+        return OpenAIUeduProvider(
+            base_url=settings.active_base_url,
+            api_key=settings.active_api_key,
+            model=settings.active_model,
+        )
+    return MockLLMProvider()

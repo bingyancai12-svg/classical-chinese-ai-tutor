@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   Compass,
+  Cpu,
   GraduationCap,
   Lock,
   MessageSquare,
@@ -19,6 +20,8 @@ import {
 } from "lucide-react";
 import { literaryApi } from "@/lib/api";
 import type {
+  LLMRuntimeConfig,
+  LLMRuntimeUpdatePayload,
   Profile,
   ProgressState,
   QuizQuestion,
@@ -56,6 +59,7 @@ export default function LiteraryInteractivePage() {
   const [progress, setProgress] = useState<ProgressState | null>(null);
   const [summary, setSummary] = useState<SummaryReport | null>(null);
   const [llmMode, setLlmMode] = useState<string>("mock");
+  const [llmConfig, setLlmConfig] = useState<LLMRuntimeConfig | null>(null);
 
   const [rightTab, setRightTab] = useState<RightTab>("interview");
   const [selectedCharacterId, setSelectedCharacterId] =
@@ -165,13 +169,15 @@ export default function LiteraryInteractivePage() {
     async function boot() {
       try {
         setLoading(true);
-        const [health, themeList, profileList] = await Promise.all([
+        const [health, llmSettings, themeList, profileList] = await Promise.all([
           literaryApi.health(),
+          literaryApi.getLLMSettings(),
           literaryApi.listThemes(),
           literaryApi.listProfiles(),
         ]);
         if (cancelled) return;
         setLlmMode(health.llm_mode);
+        setLlmConfig(llmSettings);
         setThemes(themeList);
         setProfiles(profileList);
         const initialTheme = themeList[0]?.theme_id ?? "hongmenyan";
@@ -215,6 +221,19 @@ export default function LiteraryInteractivePage() {
   const handleReopenGuide = () => {
     setShowOnboarding(true);
     window.localStorage.removeItem("literary_hide_onboarding");
+  };
+
+  const handleSaveLLMConfig = async (payload: LLMRuntimeUpdatePayload) => {
+    const updated = await literaryApi.updateLLMSettings(payload);
+    setLlmConfig(updated);
+    setLlmMode(updated.llm_mode);
+    const label =
+      updated.llm_profile === "ollama"
+        ? `本機 Ollama (${updated.active_model})`
+        : updated.llm_profile === "uedu"
+        ? `學校 Uedu API (${updated.active_model})`
+        : "離線模擬模式 (mock)";
+    showToast(`已切換 AI 引擎至「${label}」`);
   };
 
   const handleSelectProfile = async (pid: string) => {
@@ -641,17 +660,25 @@ export default function LiteraryInteractivePage() {
               )}
             </div>
 
-            {/* Settings & Inspector Gear */}
+            {/* Settings, LLM Switcher & Inspector Gear */}
             <button
               type="button"
               onClick={() => setSettingsModalOpen(true)}
-              title="系統設定、AI 稽核開關與新增主題指南"
-              className={`relative inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
+              title="切換 AI 模型引擎、系統設定與 AI 稽核開關"
+              className={`relative inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
                 inspectorEnabled
                   ? "border-indigo-400 bg-indigo-50 text-indigo-900"
                   : "border-[#d6c7aa] bg-white text-[#4a3f30] hover:bg-[#f6efe0]"
               }`}
             >
+              <Cpu className="h-3.5 w-3.5 text-[#991b1b]" />
+              <span className="hidden md:inline max-w-[110px] truncate font-semibold">
+                {llmConfig?.llm_profile === "ollama"
+                  ? `Ollama · ${llmConfig.active_model}`
+                  : llmConfig?.llm_profile === "uedu"
+                  ? `Uedu · ${llmConfig.active_model}`
+                  : "Mock 模擬"}
+              </span>
               <Settings className="h-4 w-4" />
               {inspectorEnabled && (
                 <span className="h-2 w-2 rounded-full bg-indigo-600" />
@@ -905,6 +932,8 @@ export default function LiteraryInteractivePage() {
         open={settingsModalOpen}
         onClose={() => setSettingsModalOpen(false)}
         llmMode={llmMode}
+        llmConfig={llmConfig}
+        onSaveLLMConfig={handleSaveLLMConfig}
         inspectorEnabled={inspectorEnabled}
         onToggleInspector={() => setInspectorEnabled((v) => !v)}
         onReopenGuide={handleReopenGuide}

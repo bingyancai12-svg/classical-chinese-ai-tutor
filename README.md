@@ -29,9 +29,23 @@
 - **離線模擬模式（預設，`LLM_MODE=mock`）**：無須任何 API Key，即可透過內建情境感知模擬引擎完整體驗五幕互動、防劇透護欄與評測。
 - **即時 API 模式（`LLM_MODE=live`）**：於 `.env` 填入有效的 `UEDU_API_KEY` 並設定 `LLM_MODE=live`（支援 Uedu OpenAI 相容介面 `https://code.uedu.tw/v1`）。
 
-### 2. 啟動後端（FastAPI）
+### 2. 啟動後端（FastAPI，統一單一參數或介面切換）
+
+現在三種 AI 引擎（**本機 Ollama** / **學校 Uedu `.env`** / **離線 Mock**）統一為同一個啟動入口與參數 `--profile`，啟動後也可直接在網頁右上角 `⚙` 設定視窗即時熱切換，無需重啟後端：
+
 ```powershell
-backend\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+# 預設（依 .env 的 LLM_PROFILE / LLM_MODE 自動決定，進網頁後仍可於右上角 ⚙ 切換）
+backend\.venv\Scripts\python.exe backend\run_server.py
+
+# 或直接指定單一參數切換：
+backend\.venv\Scripts\python.exe backend\run_server.py --profile ollama   # 本機 Ollama（預設 qwen2.5:3b）
+backend\.venv\Scripts\python.exe backend\run_server.py --profile uedu     # 學校 .env Uedu API
+backend\.venv\Scripts\python.exe backend\run_server.py --profile mock     # 離線模擬模式
+```
+
+若偏好直接使用 `uvicorn`，只需設定單一環境變數 `LLM_PROFILE` 即可：
+```powershell
+$env:LLM_PROFILE="ollama"; backend\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
 ### 3. 啟動前端（Next.js）

@@ -1,5 +1,8 @@
 import type {
   CharacterChatResponse,
+  LLMRuntimeConfig,
+  LLMRuntimeUpdatePayload,
+  OllamaModelsResponse,
   Profile,
   ProgressState,
   QuizSubmissionResponse,
@@ -34,8 +37,24 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const literaryApi = {
   health: () =>
-    apiFetch<{ status: string; llm_mode: string; themes_loaded: number }>(
-      "/api/health"
+    apiFetch<{
+      status: string;
+      llm_mode: string;
+      llm_profile?: string;
+      active_model?: string;
+      themes_loaded: number;
+    }>("/api/health"),
+  getLLMSettings: () => apiFetch<LLMRuntimeConfig>("/api/settings/llm"),
+  updateLLMSettings: (payload: LLMRuntimeUpdatePayload) =>
+    apiFetch<LLMRuntimeConfig>("/api/settings/llm", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  discoverOllamaModels: (baseUrl?: string) =>
+    apiFetch<OllamaModelsResponse>(
+      `/api/settings/ollama/models${
+        baseUrl ? `?base_url=${encodeURIComponent(baseUrl)}` : ""
+      }`
     ),
   listThemes: () => apiFetch<ThemeSummary[]>("/api/themes"),
   getThemeDetail: (themeId: string) =>

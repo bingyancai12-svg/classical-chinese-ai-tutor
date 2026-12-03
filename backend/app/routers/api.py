@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+from urllib.parse import urlparse
+
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.config import Settings
 from app.models.api import (
     ActAdvanceRequest,
     CharacterChatRequest,
     CharacterChatResponse,
+    LLMRuntimeConfigOut,
+    LLMRuntimeUpdateRequest,
+    OllamaModelsOut,
     ProfileCreate,
     ProfileModeUpdate,
     ProfileOut,
@@ -21,6 +28,7 @@ from app.models.api import (
     TutorChatResponse,
     VisibleKnowledgeGraphOut,
 )
+from app.services.llm_client import build_llm_provider
 from app.services.orchestrator import OrchestratorService
 from app.services.storage import StorageService
 from app.services.theme_loader import ThemeRegistry
@@ -41,13 +49,99 @@ def get_orchestrator(request: Request) -> OrchestratorService:
     return request.app.state.orchestrator
 
 
+def _serialize_llm_settings(settings: Settings) -> LLMRuntimeConfigOut:
+    return LLMRuntimeConfigOut(
+        llm_profile=settings.llm_profile,
+        llm_mode=settings.llm_mode,  # type: ignore[arg-type]
+        active_base_url=settings.active_base_url,
+        active_model=settings.active_model,
+        ollama_base_url=settings.ollama_base_url,
+        ollama_model=settings.ollama_model,
+        uedu_base_url=settings.uedu_base_url,
+        uedu_model=settings.uedu_model,
+        has_uedu_api_key=settings.has_uedu_api_key,
+        uedu_key_source=settings.uedu_key_source,
+    )
+
+
 @router.get("/health")
 def health(request: Request) -> dict:
+    cfg: Settings = request.app.state.settings
     return {
         "status": "ok",
-        "llm_mode": request.app.state.settings.llm_mode,
+        "llm_mode": cfg.llm_mode,
+        "llm_profile": cfg.llm_profile,
+        "active_model": cfg.active_model,
         "themes_loaded": len(request.app.state.registry.list_themes()),
     }
+
+
+@router.get("/settings/llm", response_model=LLMRuntimeConfigOut)
+def get_llm_settings(request: Request) -> LLMRuntimeConfigOut:
+    return _serialize_llm_settings(request.app.state.settings)
+
+
+@router.put("/settings/llm", response_model=LLMRuntimeConfigOut)
+def update_llm_settings(
+    body: LLMRuntimeUpdateRequest,
+    request: Request,
+) -> LLMRuntimeConfigOut:
+    current: Settings = request.app.state.settings
+    try:
+        updated = current.with_runtime_llm(
+            llm_profile=body.llm_profile,
+            ollama_base_url=body.ollama_base_url,
+            ollama_model=body.ollama_model,
+            uedu_base_url=body.uedu_base_url,
+            uedu_model=body.uedu_model,
+            uedu_api_key=body.uedu_api_key,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    request.app.state.settings = updated
+    request.app.state.orchestrator.llm = build_llm_provider(updated)
+    return _serialize_llm_settings(updated)
+
+
+@router.get("/settings/ollama/models", response_model=OllamaModelsOut)
+async def discover_ollama_models(
+    request: Request,
+    base_url: str | None = None,
+) -> OllamaModelsOut:
+    cfg: Settings = request.app.state.settings
+    target_base = (base_url or cfg.ollama_base_url).strip().rstrip("/")
+    parsed = urlparse(target_base)
+    configured_host = urlparse(cfg.ollama_base_url).hostname
+    allowed_hosts = {"127.0.0.1", "localhost", "::1"}
+    if configured_host:
+        allowed_hosts.add(configured_host)
+    if parsed.scheme not in {"http", "https"} or parsed.hostname not in allowed_hosts:
+        return OllamaModelsOut(
+            reachable=False,
+            base_url=target_base,
+            models=[],
+            error="僅允許偵測本機（localhost / 127.0.0.1）或設定中的 Ollama 位址。",
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=2.5) as client:
+            resp = await client.get(f"{target_base}/models")
+            resp.raise_for_status()
+            payload = resp.json()
+        models = [
+            str(item["id"])
+            for item in payload.get("data", [])
+            if isinstance(item, dict) and item.get("id")
+        ]
+        return OllamaModelsOut(reachable=True, base_url=target_base, models=models)
+    except Exception as exc:
+        return OllamaModelsOut(
+            reachable=False,
+            base_url=target_base,
+            models=[],
+            error=f"無法連線本機 Ollama（{exc}），請確認桌面 Ollama 服務已啟動。",
+        )
 
 
 @router.get("/themes", response_model=list[ThemeSummary])

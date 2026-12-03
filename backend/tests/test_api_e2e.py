@@ -210,4 +210,81 @@ def test_tutor_smart_starters_return_cited_explanations(client: TestClient) -> N
         assert len(body["cited_segments"]) >= 1
 
 
+def test_unified_llm_profile_env_presets(monkeypatch, tmp_path) -> None:
+    from app.config import get_settings
+
+    monkeypatch.setenv("SKIP_DOTENV", "1")
+    monkeypatch.setenv("APP_DB_PATH", str(tmp_path / "preset.db"))
+
+    monkeypatch.setenv("LLM_PROFILE", "ollama")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen2.5:3b")
+    cfg_ol = get_settings()
+    assert cfg_ol.llm_profile == "ollama"
+    assert cfg_ol.llm_mode == "live"
+    assert cfg_ol.active_model == "qwen2.5:3b"
+    assert "11434" in cfg_ol.active_base_url
+    assert cfg_ol.active_api_key == "ollama"
+
+    monkeypatch.setenv("LLM_PROFILE", "mock")
+    cfg_mock = get_settings()
+    assert cfg_mock.llm_profile == "mock"
+    assert cfg_mock.llm_mode == "mock"
+
+    monkeypatch.setenv("LLM_PROFILE", "uedu")
+    monkeypatch.setenv("UEDU_API_KEY", "test-secret-key")
+    cfg_uedu = get_settings()
+    assert cfg_uedu.llm_profile == "uedu"
+    assert cfg_uedu.llm_mode == "live"
+    assert cfg_uedu.active_model == "uedu-code"
+    assert cfg_uedu.has_uedu_api_key is True
+
+
+def test_runtime_llm_settings_hot_switch_without_key_leak(client: TestClient) -> None:
+    init_cfg = client.get("/api/settings/llm").json()
+    assert init_cfg["llm_profile"] == "mock"
+    assert init_cfg["llm_mode"] == "mock"
+    assert init_cfg["has_uedu_api_key"] is False
+
+    # Reject uedu switch when no API key is configured
+    missing_key = client.put("/api/settings/llm", json={"llm_profile": "uedu"})
+    assert missing_key.status_code == 400
+
+    # Hot-switch to local Ollama
+    ol_res = client.put(
+        "/api/settings/llm",
+        json={
+            "llm_profile": "ollama",
+            "ollama_base_url": "http://127.0.0.1:11434/v1",
+            "ollama_model": "qwen2.5:3b",
+        },
+    )
+    assert ol_res.status_code == 200
+    ol_body = ol_res.json()
+    assert ol_body["llm_profile"] == "ollama"
+    assert ol_body["llm_mode"] == "live"
+    assert ol_body["active_model"] == "qwen2.5:3b"
+
+    # Hot-switch to Uedu with runtime API key and confirm secret is never returned
+    uedu_res = client.put(
+        "/api/settings/llm",
+        json={
+            "llm_profile": "uedu",
+            "uedu_api_key": "super-secret-runtime-key",
+        },
+    )
+    assert uedu_res.status_code == 200
+    assert "super-secret-runtime-key" not in uedu_res.text
+    uedu_body = uedu_res.json()
+    assert uedu_body["llm_profile"] == "uedu"
+    assert uedu_body["has_uedu_api_key"] is True
+    assert uedu_body["uedu_key_source"] == "runtime"
+
+    # Switch cleanly back to mock and verify health matches
+    mock_res = client.put("/api/settings/llm", json={"llm_profile": "mock"})
+    assert mock_res.status_code == 200
+    health = client.get("/api/health").json()
+    assert health["llm_profile"] == "mock"
+    assert health["llm_mode"] == "mock"
+
+
 

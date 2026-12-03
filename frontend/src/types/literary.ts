@@ -252,3 +252,34 @@ export interface StoredChatMessage {
   };
   created_at: string;
 }
+
+export type LLMProfile = "mock" | "ollama" | "uedu";
+
+export interface LLMRuntimeConfig {
+  llm_profile: LLMProfile;
+  llm_mode: "mock" | "live";
+  active_base_url: string;
+  active_model: string;
+  ollama_base_url: string;
+  ollama_model: string;
+  uedu_base_url: string;
+  uedu_model: string;
+  has_uedu_api_key: boolean;
+  uedu_key_source: "env" | "runtime" | "none";
+}
+
+export interface LLMRuntimeUpdatePayload {
+  llm_profile: LLMProfile;
+  ollama_base_url?: string;
+  ollama_model?: string;
+  uedu_base_url?: string;
+  uedu_model?: string;
+  uedu_api_key?: string;
+}
+
+export interface OllamaModelsResponse {
+  reachable: boolean;
+  base_url: string;
+  models: string[];
+  error: string | null;
+}

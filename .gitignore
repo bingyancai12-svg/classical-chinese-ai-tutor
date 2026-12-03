@@ -24,3 +24,7 @@ backend/data/*.db*
 # OS / Editor
 .DS_Store
 Thumbs.db
+
+# Worker Playbook transient handoff file
+.agent
+.agents

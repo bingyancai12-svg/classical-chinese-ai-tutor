@@ -7,20 +7,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import Settings, get_settings
 from app.routers.api import router as api_router
-from app.services.llm_client import LLMProvider, MockLLMProvider, OpenAIUeduProvider
+from app.services.llm_client import LLMProvider, build_llm_provider
 from app.services.orchestrator import OrchestratorService
 from app.services.storage import StorageService
 from app.services.theme_loader import ThemeRegistry
-
-
-def build_llm_provider(settings: Settings) -> LLMProvider:
-    if settings.llm_mode == "live":
-        return OpenAIUeduProvider(
-            base_url=settings.uedu_base_url,
-            api_key=settings.uedu_api_key,
-            model=settings.uedu_model,
-        )
-    return MockLLMProvider()
 
 
 def create_app(

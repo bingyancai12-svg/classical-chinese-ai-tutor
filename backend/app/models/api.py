@@ -174,3 +174,35 @@ class VisibleKnowledgeGraphOut(BaseModel):
 class ThemeDetailOut(BaseModel):
     theme: ThemePack
     visible_graphs_by_act: dict[int, VisibleKnowledgeGraphOut]
+
+
+LLMProfile = Literal["mock", "ollama", "uedu"]
+
+
+class LLMRuntimeConfigOut(BaseModel):
+    llm_profile: LLMProfile
+    llm_mode: Literal["mock", "live"]
+    active_base_url: str
+    active_model: str
+    ollama_base_url: str
+    ollama_model: str
+    uedu_base_url: str
+    uedu_model: str
+    has_uedu_api_key: bool
+    uedu_key_source: Literal["env", "runtime", "none"]
+
+
+class LLMRuntimeUpdateRequest(BaseModel):
+    llm_profile: LLMProfile
+    ollama_base_url: str | None = None
+    ollama_model: str | None = None
+    uedu_base_url: str | None = None
+    uedu_model: str | None = None
+    uedu_api_key: str | None = None
+
+
+class OllamaModelsOut(BaseModel):
+    reachable: bool
+    base_url: str
+    models: list[str] = Field(default_factory=list)
+    error: str | None = None
