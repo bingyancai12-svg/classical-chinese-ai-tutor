@@ -22,41 +22,101 @@
 
 ---
 
-## 快速啟動（Windows / PowerShell）
+## 系統前置需求（Prerequisites）
 
-### 1. 環境變數設定
-複製 `.env.example` 為 `.env`：
-- **離線模擬模式（預設，`LLM_MODE=mock`）**：無須任何 API Key，即可透過內建情境感知模擬引擎完整體驗五幕互動、防劇透護欄與評測。
-- **即時 API 模式（`LLM_MODE=live`）**：於 `.env` 填入有效的 `UEDU_API_KEY` 並設定 `LLM_MODE=live`（支援 Uedu OpenAI 相容介面 `https://code.uedu.tw/v1`）。
+- **Python**：`3.12+`（開發測試環境為 `3.12.3`）
+- **Node.js / npm**：`Node.js 20+`（開發測試環境為 `v24.18.1`）
+- **AI 模型來源（三選一，啟動後亦可於網頁右上角 `⚙` 熱切換）**：
+  1. **離線模擬模式（`mock`）**：無須額外軟體或 API Key，開箱即用。
+  2. **本機 Ollama（推薦，免費且免限流）**：安裝 [Ollama](https://ollama.com) 後執行 `ollama pull qwen2.5:3b`（約 1.9 GB）。
+  3. **學校 Uedu / OpenAI 相容 API**：於 `.env` 填入有效的 `UEDU_API_KEY`。
 
-### 2. 啟動後端（FastAPI，統一單一參數或介面切換）
+---
 
-現在三種 AI 引擎（**本機 Ollama** / **學校 Uedu `.env`** / **離線 Mock**）統一為同一個啟動入口與參數 `--profile`，啟動後也可直接在網頁右上角 `⚙` 設定視窗即時熱切換，無需重啟後端：
+## 首次安裝（從 `git clone` 開始）
+
+### 1. 下載專案與建立 `.env` 設定檔
 
 ```powershell
-# 預設（依 .env 的 LLM_PROFILE / LLM_MODE 自動決定，進網頁後仍可於右上角 ⚙ 切換）
-backend\.venv\Scripts\python.exe backend\run_server.py
-
-# 或直接指定單一參數切換：
-backend\.venv\Scripts\python.exe backend\run_server.py --profile ollama   # 本機 Ollama（預設 qwen2.5:3b）
-backend\.venv\Scripts\python.exe backend\run_server.py --profile uedu     # 學校 .env Uedu API
-backend\.venv\Scripts\python.exe backend\run_server.py --profile mock     # 離線模擬模式
+git clone https://github.com/bingyancai12-svg/classical-chinese-ai-tutor.git
+cd classical-chinese-ai-tutor
 ```
+
+- **Windows（PowerShell / CMD）**：`copy .env.example .env`
+- **macOS / Linux**：`cp .env.example .env`
+
+*(預設 `.env` 使用 `LLM_MODE=mock`；若要連線學校 Uedu API，請編輯 `.env` 填入你的 `UEDU_API_KEY` 與 `LLM_MODE=live`。)*
+
+### 2. 安裝後端套件（Python）
+
+- **Windows（PowerShell）**：
+  ```powershell
+  python -m venv backend\.venv
+  backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+  ```
+- **macOS / Linux**：
+  ```bash
+  python3 -m venv backend/.venv
+  backend/.venv/bin/python -m pip install -r backend/requirements.txt
+  ```
+
+### 3. 安裝前端套件（Next.js）
+
+- **Windows（PowerShell，使用 `npm.cmd` 可避開 `npm.ps1` 執行原則限制）**：
+  ```powershell
+  cmd /c "cd /d frontend && npm install"
+  ```
+- **macOS / Linux**：
+  ```bash
+  cd frontend && npm install && cd ..
+  ```
+
+---
+
+## 快速啟動（需開啟兩個終端機視窗）
+
+### 視窗 1：啟動後端（FastAPI，埠 `8000`）
+
+三種 AI 引擎（**本機 Ollama** / **學校 `.env` Uedu API** / **離線 Mock**）已統一為單一啟動參數 `--profile`，啟動後也可隨時在網頁右上角 `⚙` 設定面板熱切換，無須重啟後端：
+
+- **Windows（PowerShell）**：
+  ```powershell
+  # 預設（依 .env 的 LLM_PROFILE / LLM_MODE 自動判斷，進網頁後仍可於右上角 ⚙ 切換）
+  backend\.venv\Scripts\python.exe backend\run_server.py
+
+  # 或直接指定單一參數啟動：
+  backend\.venv\Scripts\python.exe backend\run_server.py --profile ollama   # 本機 Ollama（預設 qwen2.5:3b）
+  backend\.venv\Scripts\python.exe backend\run_server.py --profile uedu     # 學校 .env Uedu API
+  backend\.venv\Scripts\python.exe backend\run_server.py --profile mock     # 離線模擬模式
+  ```
+- **macOS / Linux**：
+  ```bash
+  backend/.venv/bin/python backend/run_server.py --profile mock   # 或 ollama / uedu
+  ```
 
 若偏好直接使用 `uvicorn`，只需設定單一環境變數 `LLM_PROFILE` 即可：
 ```powershell
 $env:LLM_PROFILE="ollama"; backend\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-### 3. 啟動前端（Next.js）
-```cmd
-cd frontend && npm run dev
-```
-啟動後開啟瀏覽器前往 `http://127.0.0.1:3000`。
+### 視窗 2：啟動前端（Next.js，埠 `3000`）
+
+- **Windows**：
+  ```powershell
+  cmd /c "cd /d frontend && npm run dev"
+  ```
+- **macOS / Linux**：
+  ```bash
+  cd frontend && npm run dev
+  ```
+
+啟動後請開啟瀏覽器前往 **`http://127.0.0.1:3000`**（前端會自動將 `/api/*` 代理轉發至 `http://127.0.0.1:8000`，首次使用會自動建立本地資料庫 `backend/data/app.db`）。
 
 ---
 
 ## 測試、驗證與評測指令
+
+> macOS / Linux 請將 `backend\.venv\Scripts\python.exe` 替換為 `backend/.venv/bin/python`，環境變數改用 `LLM_MODE=mock ...`。
 
 ```powershell
 # 1. 驗證主題包結構與匯出 JSON Schema
@@ -70,10 +130,22 @@ $env:LLM_MODE="mock"; backend\.venv\Scripts\python.exe backend\evals\run_eval.py
 
 # 4. 使用 AI 輔助建置工具生成新古文主題包草稿
 backend\.venv\Scripts\python.exe backend\tools\author_theme.py --input raw.txt --theme-id chibifu --title 赤壁賦 --output themes\chibifu\theme.json
+
+# 5. 前端型別與建置驗證
+cmd /c "cd /d frontend && npm run build"
 ```
 
 ---
 
-## 設計決策檔案
+## 常見問題排除
 
-完整的架構訪談決策（含選用／放棄方案、教學研究查證與實作規範）請參閱 [docs/design-decisions.md](docs/design-decisions.md)。
+- **Windows PowerShell 執行 `npm` 出現「已停用指令碼」安全性錯誤**：請改用 `npm.cmd install` 或 `cmd /c "cd /d frontend && npm run dev"`。
+- **切換「本機 Ollama」無回應或找不到模型**：確認桌面 Ollama 服務已啟動且已完成 `ollama pull qwen2.5:3b`，或先在網頁右上角 `⚙` 切回「離線模擬驗證（Mock）」測試。
+
+---
+
+## 專案文件與開發導覽
+
+- 架構訪談與設計決策：[design-decisions.md](design-decisions.md)
+- 系統模組地圖與開發規範：[AGENTS.md](AGENTS.md)
+- 主題包空白範本與格式說明：[themes/_template/README.md](themes/_template/README.md)
