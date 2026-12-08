@@ -107,6 +107,14 @@
           "title": "Speaking Style",
           "type": "string"
         },
+        "first_person_pronouns": {
+          "description": "選填：角色專屬第一人稱自稱清單（例如：['臣', '在下']）",
+          "items": {
+            "type": "string"
+          },
+          "title": "First Person Pronouns",
+          "type": "array"
+        },
         "core_motivation": {
           "minLength": 1,
           "title": "Core Motivation",

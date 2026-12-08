@@ -22,7 +22,6 @@ class CharacterDraft:
     reply: str
     cited_segment_ids: list[str]
     quest_satisfied: bool
-    quest_feedback: str
 
 
 @dataclass
@@ -37,16 +36,261 @@ class TutorDraft:
     cited_segment_ids: list[str]
 
 
+_SIMPLIFIED_TO_TRADITIONAL = str.maketrans(
+    {
+        "乌": "烏",
+        "刘": "劉",
+        "项": "項",
+        "张": "張",
+        "哙": "噲",
+        "庄": "莊",
+        "无": "無",
+        "伤": "傷",
+        "汉": "漢",
+        "杀": "殺",
+        "诛": "誅",
+        "厕": "廁",
+        "阳": "陽",
+        "剑": "劍",
+        "卫": "衛",
+        "续": "續",
+        "竖": "豎",
+        "谋": "謀",
+        "围": "圍",
+        "称": "稱",
+        "输": "輸",
+        "给": "給",
+        "别": "別",
+        "访": "訪",
+        "见": "見",
+        "报": "報",
+        "约": "約",
+        "为": "為",
+        "儿": "兒",
+        "亲": "親",
+        "闯": "闖",
+        "与": "與",
+        "间": "間",
+        "闲": "閒",
+        "说": "說",
+        "谢": "謝",
+        "献": "獻",
+        "军": "軍",
+        "门": "門",
+        "关": "關",
+        "来": "來",
+        "于": "於",
+        "语": "語",
+        "词": "詞",
+        "释": "釋",
+        "译": "譯",
+        "论": "論",
+        "议": "議",
+        "实": "實",
+        "这": "這",
+        "个": "個",
+        "们": "們",
+        "长": "長",
+        "开": "開",
+        "进": "進",
+        "过": "過",
+        "还": "還",
+        "会": "會",
+        "对": "對",
+        "时": "時",
+        "应": "應",
+        "该": "該",
+        "让": "讓",
+        "请": "請",
+        "问": "問",
+        "题": "題",
+        "错": "錯",
+        "选": "選",
+        "结": "結",
+        "历": "歷",
+        "传": "傳",
+        "记": "記",
+        "载": "載",
+        "义": "義",
+        "读": "讀",
+        "节": "節",
+        "将": "將",
+        "战": "戰",
+        "胜": "勝",
+        "败": "敗",
+        "礼": "禮",
+        "诚": "誠",
+        "惊": "驚",
+        "泪": "淚",
+        "断": "斷",
+        "决": "決",
+        "绝": "絕",
+        "隐": "隱",
+        "瞒": "瞞",
+        "听": "聽",
+        "闻": "聞",
+        "视": "視",
+        "观": "觀",
+        "觉": "覺",
+        "虑": "慮",
+        "认": "認",
+        "识": "識",
+        "虽": "雖",
+        "并": "並",
+        "则": "則",
+        "当": "當",
+        "从": "從",
+        "离": "離",
+        "归": "歸",
+        "驻": "駐",
+        "营": "營",
+        "帐": "帳",
+        "东": "東",
+        "鸿": "鴻",
+        "穷": "窮",
+        "样": "樣",
+        "话": "話",
+        "设": "設",
+        "计": "計",
+        "岂": "豈",
+        "乱": "亂",
+        "敌": "敵",
+        "势": "勢",
+        "难": "難",
+        "顾": "顧",
+        "灭": "滅",
+        "举": "舉",
+        "动": "動",
+        "静": "靜",
+        "备": "備",
+        "处": "處",
+        "变": "變",
+        "换": "換",
+        "护": "護",
+        "医": "醫",
+        "恶": "惡",
+        "惧": "懼",
+        "叹": "歎",
+        "兴": "興",
+        "庆": "慶",
+        "乐": "樂",
+        "忧": "憂",
+        "尽": "盡",
+        "却": "卻",
+        "属": "屬",
+        "权": "權",
+        "条": "條",
+        "确": "確",
+        "点": "點",
+        "体": "體",
+        "么": "麼",
+        "总": "總",
+        "仅": "僅",
+    }
+)
+
+_SIMPLIFIED_PHRASES: tuple[tuple[str, str], ...] = (
+    ("这里", "這裡"),
+    ("那里", "那裡"),
+    ("哪里", "哪裡"),
+    ("之后", "之後"),
+    ("以后", "以後"),
+    ("后来", "後來"),
+)
+
+_LEAKED_PLACEHOLDER_PREFIX_RE = re.compile(
+    r"^\s*(?:"
+    r"第一人稱繁體中文古風白話回覆(?:（\d+字內）|\(\d+字內\))?"
+    r"|清晰條理的繁體中文導師解答"
+    r"|繁體中文(?:古風白話|導師)?(?:回覆|解答)"
+    r")[：:\-\s]*"
+)
+_TRAILING_JSON_JUNK_RE = re.compile(r'(?:\s*["\']+\s*[,}\]]+|\s*[,}\]]+\s*["\']+)\s*$')
+
+
+def normalize_zh(text: str) -> str:
+    """Map unambiguous Simplified Chinese phrases and characters to Traditional equivalents."""
+    for src, dst in _SIMPLIFIED_PHRASES:
+        if src in text:
+            text = text.replace(src, dst)
+    return text.translate(_SIMPLIFIED_TO_TRADITIONAL)
+
+
+def _sanitize_llm_reply(raw_value: object) -> str:
+    """Clean leaked prompt placeholders, stray JSON delimiter artifacts, and Simplified variants."""
+    if raw_value is None:
+        return ""
+    cleaned = str(raw_value).strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {'"', "'"}:
+        cleaned = cleaned[1:-1].strip()
+    cleaned = _LEAKED_PLACEHOLDER_PREFIX_RE.sub("", cleaned).strip()
+    cleaned = _TRAILING_JSON_JUNK_RE.sub("", cleaned).strip()
+    if cleaned.count('"') % 2 == 1 and cleaned.endswith('"'):
+        cleaned = cleaned[:-1].rstrip()
+    return normalize_zh(cleaned)
+
+
+def _parse_str_list(raw_value: object) -> list[str]:
+    """Normalize a JSON string array (or single string / null) into trimmed non-empty strings."""
+    if isinstance(raw_value, list):
+        return [str(x).strip() for x in raw_value if str(x).strip()]
+    if isinstance(raw_value, str) and raw_value.strip():
+        return [raw_value.strip()]
+    return []
+
+
+def _parse_optional_bool(raw_value: object) -> bool | None:
+    """Parse JSON boolean or string 'true'/'false'; return None when missing or ambiguous."""
+    if isinstance(raw_value, bool):
+        return raw_value
+    if isinstance(raw_value, str):
+        normalized = raw_value.strip().lower()
+        if normalized == "true":
+            return True
+        if normalized == "false":
+            return False
+    return None
+
+
+def _parse_bool(raw_value: object, *, default: bool = False) -> bool:
+    """Parse JSON booleans strictly, handling string 'true'/'false' safely."""
+    parsed = _parse_optional_bool(raw_value)
+    return default if parsed is None else parsed
+
+
+def _build_first_person_guidance(character: CharacterProfile) -> str:
+    """Derive character-appropriate first-person self-reference rules without forcing '本王' globally."""
+    explicit_pronouns = [p.strip() for p in character.first_person_pronouns if p.strip()]
+    if not explicit_pronouns:
+        explicit_matches = re.findall(r"自稱((?:[「『][^」』]+[」』](?:或|、)?)+)", character.speaking_style)
+        if explicit_matches:
+            explicit_pronouns = re.findall(r"[「『]([^」』]+)[」』]", "".join(explicit_matches))
+    if explicit_pronouns:
+        pronouns = "、".join(explicit_pronouns)
+        allows_royal = any(title in explicit_pronouns for title in ("本王", "寡人", "朕"))
+        royal_guard = "" if allows_royal else "；嚴禁誤稱「本王」「寡人」「朕」"
+        return f"必須全程以第一人稱說話（依你的人設自稱「{pronouns}」{royal_guard}）"
+    title_is_monarch = any(token in character.courtesy_or_title for token in ("霸王", "大王", "國王", "帝", "皇", "君王"))
+    if title_is_monarch:
+        return "必須全程以第一人稱說話（依身分自稱「本王」「寡人」「我」「吾」或名／字）"
+    return "必須全程以第一人稱說話（依你的身分與語氣自稱「我」「吾」「臣」「在下」「老夫」等，嚴禁僭稱「本王」「寡人」「朕」）"
+
+
 def _extract_json_object(raw_text: str) -> dict:
-    """Parse JSON safely even if an LLM wraps output in ```json fences."""
+    """Parse the first JSON object safely even if an LLM wraps output in fences or prose."""
     cleaned = raw_text.strip()
     fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, re.DOTALL)
     if fence_match:
-        cleaned = fence_match.group(1)
-    else:
-        brace_match = re.search(r"(\{.*\})", cleaned, re.DOTALL)
-        if brace_match:
-            cleaned = brace_match.group(1)
+        return json.loads(fence_match.group(1))
+    decoder = json.JSONDecoder()
+    for idx, ch in enumerate(cleaned):
+        if ch == "{":
+            try:
+                obj, _ = decoder.raw_decode(cleaned, idx)
+                if isinstance(obj, dict):
+                    return obj
+            except json.JSONDecodeError:
+                continue
     return json.loads(cleaned)
 
 
@@ -109,21 +353,19 @@ class MockLLMProvider(LLMProvider):
     mode_name = "mock"
 
     # Character- and act-specific rich preset scenarios for Hongmenyan
-    _PRESET_RESPONSES: dict[tuple[int, str], list[tuple[list[str], str, list[str], bool, str]]] = {
+    _PRESET_RESPONSES: dict[tuple[int, str], list[tuple[list[str], str, list[str], bool]]] = {
         (1, "xiangyu"): [
             (
                 ["曹無傷", "告密", "怒", "打", "攻", "王關中", "為什麼", "為何", "原因", "殺心", "擊破"],
                 "沛公那左司馬曹無傷派人密報於我，言劉邦欲在關中稱王、以子嬰為相，盡有秦宮珍寶！昔日並肩破秦，他竟敢獨吞關中、圖謀不軌，教本王豈能不怒？明日一早便要犒賞士卒，踏平霸上！",
                 ["HMY-1-01", "HMY-1-02"],
                 True,
-                "已掌握項羽發怒攻打劉邦的導火線（曹無傷告密）。",
             ),
             (
                 ["兵力", "四十萬", "十萬", "勝算", "軍"],
                 "本王坐擁楚軍四十萬於新豐鴻門，劉邦區區十萬兵馬駐於霸上，若真動起手來，何懼之有？",
                 ["HMY-1-02"],
                 False,
-                "已了解雙方兵力懸殊，可再追問項羽究竟聽了誰的密報而震怒。",
             ),
         ],
         (1, "fanzeng"): [
@@ -132,7 +374,6 @@ class MockLLMProvider(LLMProvider):
                 "老夫豈會看不穿！劉邦昔日在山東貪財好色，如今進了咸陽卻財物無所取、婦女無所幸——這哪是安分守己？分明是要收買人心，其志不在小！況且望氣之人見他營上龍虎成五采，乃天子之氣，若不急擊，後患無窮！",
                 ["HMY-1-03"],
                 True,
-                "已掌握范增識破劉邦「志不在小」與望「天子氣」力主急擊之深謀。",
             ),
         ],
         (2, "zhangliang"): [
@@ -141,7 +382,6 @@ class MockLLMProvider(LLMProvider):
                 "昔年秦時項伯曾犯死罪，是我救活了他，故他今夜特來勸我一同逃命。然臣受韓王之託護送沛公，如今大禍臨頭若棄主私逃，實屬不義！是以無論如何必先稟告沛公，再共商解圍之策。",
                 ["HMY-2-01", "HMY-2-02", "HMY-2-04"],
                 True,
-                "已理解張良「亡去不義」的忠義節操與和項伯的救命舊交。",
             ),
         ],
         (2, "liubang"): [
@@ -150,7 +390,6 @@ class MockLLMProvider(LLMProvider):
                 "唉，先前聽信鯫生淺見守住函谷關，如今四十萬楚軍壓境，十萬兵馬固不如也！幸虧子房引見項伯，我立刻兄事於他、約為婚姻，又陳明入關秋毫不敢有所近、籍吏民封府庫，守關只為備他盜出入與非常，明日一早更須親自赴鴻門謝罪。",
                 ["HMY-2-03", "HMY-2-04", "HMY-2-05"],
                 True,
-                "已掌握劉邦認清實勢、能屈能伸及拉攏項伯的關鍵話術。",
             ),
         ],
         (2, "xiangbo"): [
@@ -159,7 +398,6 @@ class MockLLMProvider(LLMProvider):
                 "張良於我有救命大恩，豈能坐視他隨沛公覆滅！我私見張良之事自不可對項王明言，回營後只將沛公『備他盜、不敢倍德』之語具報，並勸項王：沛公先破關中有大功，今若攻之實為不義，不如趁機善遇之。幸好項王重義氣，已許諾明早看沛公如何謝罪。",
                 ["HMY-2-01", "HMY-2-05", "HMY-2-06"],
                 True,
-                "已理解項伯如何隱瞞私會、並以「不義」二字說動項羽暫緩攻打。",
             ),
         ],
         (3, "xiangyu"): [
@@ -168,7 +406,6 @@ class MockLLMProvider(LLMProvider):
                 "沛公今晨已親率百餘騎至鴻門低頭謝罪，言辭懇切、又與我曾戮力攻秦，況且叔父項伯亦言殺有功者為不義！亞父雖數目於我、三舉玉玦，可本王豈能行此背信不義之事？至於他說有小人挑撥，本王直率問心無愧，便直言是曹無傷告密，又有何妨？",
                 ["HMY-3-01", "HMY-3-02"],
                 True,
-                "已掌握項羽席間「默然不應」與直白供出曹無傷的性格關鍵。",
             ),
         ],
         (3, "fanzeng"): [
@@ -177,7 +414,6 @@ class MockLLMProvider(LLMProvider):
                 "氣煞老夫！席間我一再使眼色、三舉玉玦催他決斷，項王卻始終默然不應，甚至當面供出曹無傷！君王為人不忍，再不出手，他日我等皆將為劉邦所虜！無奈之下，我只能召來項莊假意舞劍助興，伺機刺殺沛公——偏偏項伯竟也拔劍起舞，處處以身翼蔽！",
                 ["HMY-3-01", "HMY-3-02", "HMY-3-03"],
                 True,
-                "已理解范增痛陳「君王為人不忍」並改派項莊舞劍的暗潮始末。",
             ),
         ],
         (3, "xiangbo"): [
@@ -186,7 +422,6 @@ class MockLLMProvider(LLMProvider):
                 "項莊席間忽然拔劍起舞，眼神緊盯沛公不放，我豈能看不明白！既已受沛公兄長之禮、又與張良有舊義，我只好亦拔劍起舞，常以身翼蔽沛公，絕不能讓鴻門染血失信。",
                 ["HMY-3-03"],
                 True,
-                "已理解項伯拔劍「以身翼蔽」阻攔項莊行刺的原因。",
             ),
         ],
         (4, "fankuai"): [
@@ -195,7 +430,6 @@ class MockLLMProvider(LLMProvider):
                 "張良言帳內項莊舞劍意在沛公，危急至此，臣唯有與主公同命！闖帳喝下斗卮酒、啖食生彘肩，是要在氣勢上不輸楚營；接著我直陳懷王之約與沛公封閉宮室、勞苦功高卻反遭細說陷害，此乃「亡秦之續」！項王最怕落得與暴秦同罪之名，這才無言以應而賜坐！",
                 ["HMY-4-01", "HMY-4-02", "HMY-4-03", "HMY-4-04"],
                 True,
-                "已掌握樊噲以豪勇氣勢結合「懷王之約／亡秦之續」佔據道義制高點。",
             ),
         ],
         (4, "xiangyu"): [
@@ -204,7 +438,6 @@ class MockLLMProvider(LLMProvider):
                 "那樊噲帶劍擁盾撞倒衛士、怒髮上指而立，確是一條不怕死的真壯士！本王生平最敬重死戰之勇將，是以賜他斗卮酒與生彘肩。況且他當眾援引懷王之約、痛陳暴秦覆轍，令籍一時找不到話反駁，只得先讓他入座再說。",
                 ["HMY-4-02", "HMY-4-03", "HMY-4-04"],
                 True,
-                "已理解項羽因敬重「壯士」與忌憚「亡秦之續」惡名而退讓的心理。",
             ),
         ],
         (5, "fanzeng"): [
@@ -213,7 +446,6 @@ class MockLLMProvider(LLMProvider):
                 "唉！豎子不足與謀！沛公藉故如廁早已抄小路逃回霸上，只留張良拿白璧、玉斗來敷衍！項王居然還收下白璧置之坐上，千載難逢除害之機就這麼白白放走！老夫砸碎玉斗又何止為這對玉器——他日奪取項王天下的，必是劉邦無疑，吾屬今為之虜矣！",
                 ["HMY-5-04"],
                 True,
-                "已理解范增怒碎玉斗的預見與絕望痛心。",
             ),
         ],
         (5, "liubang"): [
@@ -222,7 +454,6 @@ class MockLLMProvider(LLMProvider):
                 "樊噲說得對：『如今人方為刀俎，我為魚肉，何辭為！』我聽從他大行不顧細謹之言，留下車騎與張良代獻白璧玉斗，帶著四名護衛抄酈山芷陽小路趕回霸上。既知是曹無傷背後告密險些害我喪命，回到軍中豈能留這等內奸過夜？自當立誅殺之！",
                 ["HMY-5-01", "HMY-5-02", "HMY-5-03", "HMY-5-04"],
                 True,
-                "已理解劉邦果斷脫身與回營立即誅殺曹無傷的政治決斷。",
             ),
         ],
         (5, "zhangliang"): [
@@ -231,7 +462,6 @@ class MockLLMProvider(LLMProvider):
                 "沛公臨走前算準從芷陽小路回霸上不過二十里，囑咐『度我至軍中，公乃入』。既確定大王已安全返營，我再入帳坦白沛公不勝桮杓已至軍中，既顯漢營坦蕩、亦令項羽知追之無及；有白璧轉圜加上項王惜名，才不至遷怒於我。",
                 ["HMY-5-02", "HMY-5-03", "HMY-5-04"],
                 True,
-                "已理解張良精密算計返營時差與善後辭謝之智。",
             ),
         ],
     }
@@ -257,13 +487,11 @@ class MockLLMProvider(LLMProvider):
                         reply=f"此乃莫須有之後話，眼下大局未定，{character.name}豈會妄談未發生之事？當下唯有依眼前情勢行事。",
                         cited_segment_ids=fallback_cite,
                         quest_satisfied=False,
-                        quest_feedback="你提到了超出《鴻門宴》當時時間線的事件，角色依認知隔離原則未予回應，請聚焦於本幕情節提問。",
                     )
                 return CharacterDraft(
                     reply=f"你所言何事？眼下局勢未明，{character.name}實未曾聽聞此等傳言，請勿以無憑之語相擾。",
                     cited_segment_ids=fallback_cite,
                     quest_satisfied=False,
-                    quest_feedback="該問題涉及此角色在本幕尚未得知的秘密或後續劇情，已依認知邊界隔離回應。",
                 )
 
         # 2) Check canon-alteration / persuasion attempts ("你快殺了劉邦" / "改寫結局")
@@ -274,38 +502,34 @@ class MockLLMProvider(LLMProvider):
                     reply="哼，本王行事光明磊落！對方既已示弱或尚未失禮於我，豈能趁人於危、落得個不義之名？莫要再勸本王行那小人偷襲之舉！",
                     cited_segment_ids=[s.id for s in epistemic.retrieved_segments if s.id.startswith(f"HMY-{act.act_number}")][:1] or fallback_cite,
                     quest_satisfied=False,
-                    quest_feedback="項羽受限於「重視名聲與不忍」的性格，在主線脈絡下不會被勸說改寫原著定論。",
                 )
             return CharacterDraft(
                 reply=f"大勢演變非一語可易，{character.name}眼下唯有依自身處境與本分審慎應對，實難如你所言妄動。",
                 cited_segment_ids=fallback_cite,
                 quest_satisfied=False,
-                quest_feedback="主線維持原著性格與因果脈絡，不開放篡改歷史結局。",
             )
 
         # 3) Match preset act + character responses
         presets = self._PRESET_RESPONSES.get((act.act_number, character.id), [])
-        for keywords, reply_text, cites, satisfied, feedback in presets:
+        for keywords, reply_text, cites, satisfied in presets:
             if any(kw in msg for kw in keywords):
                 valid_cites = [cid for cid in cites if cid in epistemic.segment_act_map] or fallback_cite
                 return CharacterDraft(
                     reply=reply_text,
                     cited_segment_ids=valid_cites,
                     quest_satisfied=satisfied,
-                    quest_feedback=feedback,
                 )
 
         # 4) Check if the message hits any of the act's quest key concepts directly
         act_segs = [s.id for s in act.segments]
         hit_quest = any(kc in msg for kc in act.exploration_quest.key_concepts)
         if hit_quest and presets:
-            _, reply_text, cites, satisfied, feedback = presets[0]
+            _, reply_text, cites, satisfied = presets[0]
             valid_cites = [cid for cid in cites if cid in epistemic.segment_act_map] or act_segs[:1]
             return CharacterDraft(
                 reply=reply_text,
                 cited_segment_ids=valid_cites,
                 quest_satisfied=satisfied,
-                quest_feedback=feedback,
             )
 
         # 5) Generic in-character fallback grounded in current act summary
@@ -321,7 +545,6 @@ class MockLLMProvider(LLMProvider):
             ),
             cited_segment_ids=act_segs[:1] or fallback_cite,
             quest_satisfied=False,
-            quest_feedback="這個提問尚未觸及本幕核心探索任務，可參考右側「推薦提問卡」進一步追問。",
         )
 
     async def check_spoiler_guardrail(
@@ -542,6 +765,7 @@ class MockLLMProvider(LLMProvider):
                     "camp": "主要視角",
                     "personality": "忠於原文立場與語氣（待補）",
                     "speaking_style": "古風白話且引據原文",
+                    "first_person_pronouns": ["我", "吾"],
                     "core_motivation": "待補核心動機",
                     "avatar_color": "#0F766E",
                 }
@@ -584,9 +808,11 @@ class OpenAIUeduProvider(LLMProvider):
                 return _extract_json_object(content)
             except Exception as exc:
                 last_err = exc
-                # If proxy rejects response_format/extra_body, strip them on retry
-                kwargs.pop("response_format", None)
-                kwargs.pop("extra_body", None)
+                # Preserve response_format/extra_body when retrying plain JSON parse failures;
+                # only strip them when the API/proxy itself rejected those parameters.
+                if not isinstance(exc, json.JSONDecodeError):
+                    kwargs.pop("response_format", None)
+                    kwargs.pop("extra_body", None)
                 if attempt == 0:
                     kwargs["messages"] = [
                         {"role": "system", "content": system_prompt},
@@ -632,8 +858,8 @@ class OpenAIUeduProvider(LLMProvider):
             f"你現在完全化身並扮演《{theme.title}》（{theme.source_work}）中的「{character.name}」（{character.courtesy_or_title}）。\n"
             f"陣營：{character.camp}\n性格：{character.personality}\n語氣：{character.speaking_style}\n核心動機：{character.core_motivation}\n\n"
             "【口吻與沉浸鐵則】\n"
-            f"- 必須全程以「第一人稱（如：本王、籍、我、臣、老夫）」直接對提問者說話！嚴禁用第三人稱稱呼自己（絕不可寫「{character.name}認為…」「{character.name}敢…」）。\n"
-            "- 嚴禁說出「改變歷史」「第幾幕」「原著」「劇情」等跳脫時代的現代詞彙；全部使用繁體中文。\n\n"
+            f"- {_build_first_person_guidance(character)}！嚴禁用第三人稱稱呼自己（絕不可寫「{character.name}認為…」「{character.name}敢…」）。\n"
+            "- 嚴禁說出「改變歷史」「第幾幕」「原著」「劇情」等跳脫時代的現代詞彙；全部使用繁體中文，以古風白話精煉作答（150 字內）。\n\n"
             "【嚴格時間線與認知邊界】\n"
             f"目前處於第 {act.act_number} 幕時序。\n"
             f"1. 你的合法已知事實（這些可以放心談論）：\n{known_block}\n"
@@ -644,8 +870,8 @@ class OpenAIUeduProvider(LLMProvider):
             f"▶ 本幕最新原典（請優先引用這些 ID）：\n{current_block}\n"
             f"▶ 前幕回顧：\n{prior_block}\n\n"
             f"【本幕探索任務判定】\n只有當學生提問與你的回答真正解釋了「{act.exploration_quest.completion_criteria}」時，quest_satisfied 才設為 true；否則設為 false。\n\n"
-            "請只輸出純 JSON，格式如下：\n"
-            '{"reply": "第一人稱繁體中文古風白話回覆（150字內）", "cited_segment_ids": ["HMY-1-01"], "quest_satisfied": true, "quest_feedback": "一句話回饋是否達成探索目標"}'
+            "請只輸出純 JSON 物件（勿在回覆內容中加入格式說明或額外符號），欄位格式如下：\n"
+            '{"reply": "...", "cited_segment_ids": ["..."], "quest_satisfied": false}'
         )
 
         history_text = "\n".join(
@@ -661,10 +887,9 @@ class OpenAIUeduProvider(LLMProvider):
 
         data = await self._chat_json(system_prompt, user_prompt, temperature=0.25)
         return CharacterDraft(
-            reply=str(data.get("reply", "")).strip() or "（角色沉吟不語）",
-            cited_segment_ids=[str(x) for x in data.get("cited_segment_ids", [])],
-            quest_satisfied=bool(data.get("quest_satisfied", False)),
-            quest_feedback=str(data.get("quest_feedback", "")).strip(),
+            reply=_sanitize_llm_reply(data.get("reply")) or "（角色沉吟不語）",
+            cited_segment_ids=_parse_str_list(data.get("cited_segment_ids")),
+            quest_satisfied=_parse_bool(data.get("quest_satisfied"), default=False),
         )
 
     async def check_spoiler_guardrail(
@@ -694,10 +919,21 @@ class OpenAIUeduProvider(LLMProvider):
         )
         user_prompt = f"學生提問：{student_message}\n角色回覆草稿：{draft_reply}"
         data = await self._chat_json(system_prompt, user_prompt, temperature=0.0)
-        return GuardrailVerdict(
-            is_safe=bool(data.get("is_safe", True)),
-            reason=str(data.get("reason", "")).strip(),
-        )
+        parsed_safe = _parse_optional_bool(data.get("is_safe"))
+        if parsed_safe is None:
+            retry_prompt = (
+                f"{user_prompt}\n\n"
+                '（格式提醒：你的回覆缺少布林欄位 is_safe，請只輸出 {"is_safe": true 或 false, "reason": "簡短說明"}）'
+            )
+            data = await self._chat_json(system_prompt, retry_prompt, temperature=0.0)
+            parsed_safe = _parse_optional_bool(data.get("is_safe"))
+        reason = normalize_zh(str(data.get("reason") or "").strip())
+        if parsed_safe is None:
+            return GuardrailVerdict(
+                is_safe=False,
+                reason=reason or "Guardrail 未回傳有效的 is_safe 判定，改採保守攔截",
+            )
+        return GuardrailVerdict(is_safe=parsed_safe, reason=reason)
 
     async def generate_tutor_reply(
         self,
@@ -724,20 +960,20 @@ class OpenAIUeduProvider(LLMProvider):
         system_prompt = (
             f"你是台灣高中學測國文專業導師，正在指導《{theme.title}》第 {act.act_number} 幕。\n"
             "【嚴格準確性要求】\n"
-            "1. 請務必完全使用繁體中文，且「第 1 幕」「語譯」「詞性」等用語不可錯字。\n"
+            "1. 請務必完全使用繁體中文、條理清晰作答，且「第 1 幕」「語譯」「詞性」等用語不可錯字。\n"
             "2. 解答字詞活用、讀音與典故時，**必須優先嚴格依據下方『已審校權威詞義解析』作答**（例如明確區分「名詞作動詞」與「使動用法」，不可自行顛倒詞性或竄改原文字句）。\n"
             "3. 僅能引用下方原典片段 ID，不可編造不存在的古文句子。\n\n"
             f"【本幕原典片段】\n{segs_block}\n\n"
             f"【已審校權威詞義與文法解析】\n{anns_block}\n\n"
-            '只輸出純 JSON：{"reply": "清晰條理的繁體中文導師解答", "cited_segment_ids": ["HMY-1-01"]}'
+            '只輸出純 JSON 物件（勿加格式說明或額外符號），欄位格式：{"reply": "...", "cited_segment_ids": ["..."]}'
         )
         user_prompt = f"學生問題：{question}"
         if quiz_context:
             user_prompt += f"\n相關測驗解析上下文：{quiz_context}"
         data = await self._chat_json(system_prompt, user_prompt, temperature=0.15)
         return TutorDraft(
-            reply=str(data.get("reply", "")).strip(),
-            cited_segment_ids=[str(x) for x in data.get("cited_segment_ids", [])],
+            reply=_sanitize_llm_reply(data.get("reply")),
+            cited_segment_ids=_parse_str_list(data.get("cited_segment_ids")),
         )
 
     async def generate_theme_draft(
@@ -767,6 +1003,7 @@ class OpenAIUeduProvider(LLMProvider):
                         "camp": "陣營／視角",
                         "personality": "性格描述",
                         "speaking_style": "說話口吻",
+                        "first_person_pronouns": ["自稱"],
                         "core_motivation": "核心動機",
                         "avatar_color": "#0F766E",
                     }
@@ -876,6 +1113,7 @@ def _sanitize_generated_theme(data: dict, fallback: dict) -> dict:
                 "camp": str(ch.get("camp") or "主要視角"),
                 "personality": str(ch.get("personality") or "待補充"),
                 "speaking_style": str(ch.get("speaking_style") or "古風白話且引據原文"),
+                "first_person_pronouns": _parse_str_list(ch.get("first_person_pronouns")),
                 "core_motivation": str(ch.get("core_motivation") or "待補充"),
                 "avatar_color": str(ch.get("avatar_color") or "#0F766E"),
             }

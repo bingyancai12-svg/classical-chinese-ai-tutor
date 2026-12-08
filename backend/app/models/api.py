@@ -86,7 +86,6 @@ class CharacterChatResponse(BaseModel):
     reply: str
     cited_segments: list[CitedSegmentOut]
     quest_completed: bool
-    quest_feedback: str
     off_target_turns: int
     should_show_hint: bool
     hint_text: str | None = None

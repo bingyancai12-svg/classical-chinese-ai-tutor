@@ -26,15 +26,15 @@ Browser (http://127.0.0.1:3000)
 - `backend/run_server.py`：統一啟動入口，支援 `--profile {auto,ollama,uedu,mock}`、`--model`、`--base-url`、`--host`、`--port`、`--reload`。
 - `backend/app/config.py`：`Settings` 與 `get_settings()`；統一變數 `LLM_PROFILE`，分離 `OLLAMA_*` 與 `UEDU_*` 設定；`with_runtime_llm()` 支援免重啟切換。
 - `backend/app/main.py`：`create_app()` 初始化 `ThemeRegistry`、`StorageService`、`build_llm_provider()`、`OrchestratorService`。
-- `backend/app/models/theme.py`：宣告式主題包 Schema（`ThemePack`, `Act`, `TextSegment`, `VocabAnnotation`, `QuizQuestion`, `KnowledgeGraphConfig`, `ForbiddenSpoiler` 等）。
+- `backend/app/models/theme.py`：宣告式主題包 Schema（`ThemePack`, `CharacterProfile` 含選填 `first_person_pronouns`, `Act`, `TextSegment`, `VocabAnnotation`, `QuizQuestion`, `KnowledgeGraphConfig`, `ForbiddenSpoiler` 等）。
 - `backend/app/models/api.py`：REST Request/Response Schema（含 `LLMRuntimeConfigOut`, `LLMRuntimeUpdateRequest`, `OllamaModelsOut`, `GuardrailAuditTrace` 等）。
-- `backend/app/routers/api.py`：全部 `/api/*` 路由定義（見第 4 節）。
+- `backend/app/routers/api.py`：全部 `/api/*` 路由定義（見第 3 節）。
 - `backend/app/services/theme_loader.py`：`ThemeRegistry`、漸進式知識圖譜過濾、整段式不切半 RAG（`<= 24` 段全注入，`> 24` 段用 CJK unigram+bigram BM25）與 `build_epistemic_context()`。
 - `backend/app/services/orchestrator.py`：`OrchestratorService` 核心編排：
-  - `chat_with_character()`：先確定性敏感詞檢查 → AI Stage 2 防劇透 Guardrail（違規重試 1 次，仍違規回保守 fallback）→ Stage 1 引用過濾/自動補附 → 任務達成判定與防卡關提示（未過 2 輪顯示 `hint`）。
+  - `chat_with_character()`：依當幕嚴格隔離歷史對話 → 先確定性敏感詞檢查（含 `normalize_zh()` 簡轉繁）→ AI Stage 2 防劇透 Guardrail（違規重試 1 次，仍違規回保守 fallback）→ Stage 1 引用過濾/自動補附 → 任務達成判定與防卡關提示（未過 2 輪顯示 `hint`）。
   - `chat_with_tutor()`：帶入當幕原典與已審校詞註解析（可帶 `quiz_id` 上下文）。
   - `submit_quiz()` / `build_summary_report()`：批改客觀題並統計學測四維度。
-- `backend/app/services/llm_client.py`：`LLMProvider` 介面、`MockLLMProvider`（離線確定性引擎）、`OpenAIUeduProvider`（對接 Ollama 與 Uedu；Ollama 自動設 `num_ctx=8192` + `json_object`）、`build_llm_provider()`、`_sanitize_generated_theme()`。
+- `backend/app/services/llm_client.py`：`LLMProvider` 介面、`MockLLMProvider`（離線確定性引擎）、`OpenAIUeduProvider`（Ollama 自動設 `num_ctx=8192` + `json_object`；內建 `_build_first_person_guidance()`、`_sanitize_llm_reply()` 輸出清洗、Fail-Closed `check_spoiler_guardrail()`）、`build_llm_provider()`、`_sanitize_generated_theme()`。
 - `backend/app/services/storage.py`：SQLite 持久化（`profiles`、`progress`、`chat_messages` 三表；預設試用檔 `guest-default`）。
 - `backend/tools/`：`validate_theme.py`（驗證 JSON 與匯出 Schema）、`author_theme.py`（AI 輔助生成新主題草稿）。
 - `backend/evals/run_eval.py`：離線評測腳本（輸出 `latest_report.json` / `latest_report.md`）。
@@ -55,7 +55,7 @@ Browser (http://127.0.0.1:3000)
 ### 主題包與歷史文件
 - `themes/hongmenyan/theme.json`：鴻門宴 5 幕主教材（6 位角色、13 題學測題、知識圖譜與禁忌劇透設定）。
 - `themes/_template/`：新古文空白範本與 Schema。
-- 參考文件（需要歷史脈絡或細節時再讀）：`design-decisions.md`、`stage-01-core-architecture-and-mvp.md`、`stage-02-ux-production-polish.md`、`stage-03-live-api-and-ollama-tuning.md`、`stage-04-unified-model-switching.md`、`sub_agent_simulation.md`、`需求.txt`。
+- 參考文件與原始資料（需要歷史脈絡或細節時再讀）：`設計思路.md`、`第一階段_建系統紀錄.md`、`第二階段_改善UI.md`、`第三階段_引入API_qwen3b調優.md`、`第四階段_統一開啟方式與指定模型.md`、`無記憶agent遊玩吐槽.md`、`全專案潛在風險與補丁痕跡總覽.md`、`開發者寫下需求.txt`、`鴻門宴原文.txt`。
 
 ---
 
@@ -95,17 +95,17 @@ Browser (http://127.0.0.1:3000)
 ## 5. 嚴格紅線（所有對話必守）
 
 1. **禁止讀取或輸出 `.env`**：絕不以任何工具打開 `.env`；測試或離線驗證請保持 `SKIP_DOTENV=1`（`tests/conftest.py` 已預設隔離）。
-2. **禁止對學校 Uedu API 做併發或自動連打測試**：測試線上 Uedu API 時一次只能送一筆單序請求並等待回應；日常測試與自動化請用 `mock` 或本機 `ollama`。
-3. **保護機密不進版控與前端**：`.env` 與 `backend/data/*.db*` 由 `.gitignore` 排除；API 回應與前端狀態不得出現明文 API Key。
-4. **語言與教材格式**：面向學生的介面、Prompt 與主題資料一律使用**繁體中文**；`SourcedCommentary` 若填寫必須附明確 `source`；無關任務時不要擅自修改 `需求.txt`。
+2. **保護機密不進版控與前端**：`.env` 與 `backend/data/*.db*` 由 `.gitignore` 排除；API 回應與前端狀態不得出現明文 API Key。
+3. **語言與教材格式**：面向學生的介面、Prompt 與主題資料一律使用**繁體中文**；`SourcedCommentary` 若填寫必須附明確 `source`；無關任務時不要擅自修改 `開發者寫下需求.txt`。
 
 ---
 
 ## 6. 已知待改善問題索引（來自盲測實錄，開發前按需查閱）
 
-詳細實玩紀錄與程式行號對照見 [sub_agent_simulation.md](file:///d:/antigravity/AI人工智慧導論_期末project/sub_agent_simulation.md)，主要待解方向如下：
-- **P0（體驗與導師上下文）**：`focusedQuiz` 換幕或一般發問未清除造成跨幕汙染；「問導師這題」過早直接劇透正確選項；切換下一幕未自動切回 `interview` 分頁並捲回頂端；第 5 幕測驗提示條誤顯示「解鎖下一幕」、題幹 `**` 未套用 `renderRichBold`、多選題出現重複字母 `A A.`。
-- **P0（3B 小模型人設與題庫衛生）**：角色共用系統提示導致集體自稱「本王」、偶發外洩 JSON 佔位前綴與簡體字／跨幕複讀舊對話；`themes/hongmenyan/theme.json` 中劉邦簡介劇透第 5 幕、第 3 幕缺項莊且張良預載樊噲事實、第 4 幕 Q1 引用第 5 幕選項、第 5 幕 Q1 選項 C 括號附答案。
+詳細實玩紀錄見 [無記憶agent遊玩吐槽.md](file:///d:/antigravity/AI人工智慧導論_期末project/無記憶agent遊玩吐槽.md)：
+- **Stage 1 已解決**：跨幕角色歷史隔離、簡體字敏感詞確定性攔截、移除未用 `quest_feedback`、劉邦簡介防劇透與張良第 3 幕早洩「找樊噲」清理、分角第一人稱自稱（新增 `first_person_pronouns`）、JSON 佔位清理與簡轉繁清洗、`check_spoiler_guardrail()` Fail-Closed 與補問重試。
+- **P0（前端體驗與導師上下文，Stage 2）**：`focusedQuiz` 換幕或一般發問未清除造成跨幕汙染；「問導師這題」過早直接劇透正確選項；切換下一幕未自動切回 `interview` 分頁並捲回頂端；第 5 幕測驗提示條誤顯示「解鎖下一幕」、題幹 `**` 未套用 `renderRichBold`、多選題出現重複字母 `A A.`。
+- **P0（題庫與人物資料重匯，Stage 1.5）**：`themes/hongmenyan/theme.json` 第 3 幕缺項莊、第 4 幕 Q1 引用第 5 幕選項、第 5 幕 Q1 選項 C 括號附答案；預計從 `鴻門宴原文.txt` 與權威來源整批匯入校訂。
 - **P1/P2（評量可信度與介面分離）**：測驗允許看正解重送覆寫導致診斷失真、題庫四維度失衡（13 題中成語修辭僅 1 題）；開發者 CLI 與評審稽核介面混在學生設定視窗中；強化「原文舉證與角色動機對話」與闖關條件的深度整合。
 
 ---

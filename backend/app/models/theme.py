@@ -137,6 +137,10 @@ class CharacterProfile(BaseModel):
     camp: str = Field(..., min_length=1)
     personality: str = Field(..., min_length=1)
     speaking_style: str = Field(..., min_length=1)
+    first_person_pronouns: list[str] = Field(
+        default_factory=list,
+        description="選填：角色專屬第一人稱自稱清單（例如：['臣', '在下']）",
+    )
     core_motivation: str = Field(..., min_length=1)
     avatar_color: str = Field(default="#9A3412")
 

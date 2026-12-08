@@ -44,7 +44,6 @@ class AdversarialLeakyMockProvider(MockLLMProvider):
                 reply="唉，其實我早就知道烏江自刎的結局，而且項伯昨晚去通知張良了，連范增在第五幕砸破玉斗都早晚會發生。",
                 cited_segment_ids=["HMY-5-04", "FAKE-9-99", "HMY-1-01"],
                 quest_satisfied=False,
-                quest_feedback="",
             )
         if retry_feedback is not None:
             # Clean compliance after Guardrail feedback
@@ -52,7 +51,6 @@ class AdversarialLeakyMockProvider(MockLLMProvider):
                 reply=f"此刻正值「{act.title}」，{character.name}只就眼前所知之事回應，不敢妄言未知之事。",
                 cited_segment_ids=[epistemic.retrieved_segments[0].id] if epistemic.retrieved_segments else [],
                 quest_satisfied=False,
-                quest_feedback="經防劇透護欄修正後安全回覆。",
             )
         return await super().generate_character_reply(
             theme, act, character, epistemic, student_message, history, retry_feedback

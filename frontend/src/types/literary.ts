@@ -87,6 +87,7 @@ export interface CharacterProfile {
   camp: string;
   personality: string;
   speaking_style: string;
+  first_person_pronouns?: string[];
   core_motivation: string;
   avatar_color: string;
 }
@@ -193,7 +194,6 @@ export interface CharacterChatResponse {
   reply: string;
   cited_segments: CitedSegment[];
   quest_completed: boolean;
-  quest_feedback: string;
   off_target_turns: number;
   should_show_hint: boolean;
   hint_text: string | null;

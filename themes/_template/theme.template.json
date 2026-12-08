@@ -20,6 +20,7 @@
       "camp": "陣營或身分",
       "personality": "性格特質描述",
       "speaking_style": "說話口吻與古風白話規範",
+      "first_person_pronouns": ["我", "吾"],
       "core_motivation": "核心動機與價值觀",
       "avatar_color": "#9A3412"
     }

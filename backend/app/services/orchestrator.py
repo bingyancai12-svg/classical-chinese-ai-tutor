@@ -14,7 +14,7 @@ from app.models.api import (
     TutorChatResponse,
 )
 from app.models.theme import GSATDimension, QuizQuestion, TextSegment, ThemePack
-from app.services.llm_client import LLMProvider
+from app.services.llm_client import LLMProvider, normalize_zh
 from app.services.storage import StorageService
 from app.services.theme_loader import EpistemicContext, ThemeRegistry
 
@@ -102,10 +102,11 @@ class OrchestratorService:
         return cited_out, status, removed_ids
 
     def _deterministic_spoiler_check(self, epistemic: EpistemicContext, draft_reply: str) -> tuple[bool, str]:
-        """Fast deterministic check before calling AI Stage 2 Guardrail."""
+        """Fast deterministic check (with Simplified->Traditional normalization) before AI Guardrail."""
+        normalized_reply = normalize_zh(draft_reply)
         for sp in epistemic.forbidden_spoilers:
             for kw in sp.keywords:
-                if kw in draft_reply:
+                if normalize_zh(kw) in normalized_reply:
                     return False, f"確定性規則偵測到禁忌詞「{kw}」（{sp.fact}）"
         return True, ""
 
@@ -137,8 +138,8 @@ class OrchestratorService:
             channel="character",
             character_id=character_id,
         )
-        # Prevent later-act chat turns from leaking into earlier-act prompts in Free Mode
-        history = [m for m in raw_history if int(m.get("act_number", 1)) <= act_number]
+        # Isolate conversation turns strictly to the current act so prior-act replies do not trigger repetition
+        history = [m for m in raw_history if int(m.get("act_number", 1)) == act_number]
 
         # Generate initial draft
         draft = await self.llm.generate_character_reply(
@@ -209,7 +210,6 @@ class OrchestratorService:
                     f"{character.name}僅能就當前自身所知與可見事蹟作答，無法談及未知或後續之事。"
                 )
                 draft.quest_satisfied = False
-                draft.quest_feedback = "該回覆因涉及認知隔離邊界，已切換至安全護欄回應。"
 
         # Stage 1 Citation Validation
         cited_segments, cite_status, removed_ids = self._resolve_citations(
@@ -280,7 +280,6 @@ class OrchestratorService:
             reply=draft.reply,
             cited_segments=cited_segments,
             quest_completed=quest_completed,
-            quest_feedback=draft.quest_feedback or ("已完成本幕探索任務！" if quest_completed else ""),
             off_target_turns=off_turns,
             should_show_hint=should_show_hint,
             hint_text=hint_text,
