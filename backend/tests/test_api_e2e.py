@@ -287,4 +287,45 @@ def test_runtime_llm_settings_hot_switch_without_key_leak(client: TestClient) ->
     assert health["llm_mode"] == "mock"
 
 
+def test_run_server_respects_dotenv_when_profile_flag_omitted(monkeypatch, tmp_path) -> None:
+    import os
+    import sys
+    import app.config as config_mod
+    import run_server
+
+    fake_env = tmp_path / ".env"
+    fake_env.write_text(
+        "LLM_PROFILE=uedu\nLLM_MODE=mock\nUEDU_API_KEY=test-dotenv-key\nUEDU_MODEL=uedu-code\n",
+        encoding="utf-8",
+    )
+    keys = ("LLM_PROFILE", "LLM_MODE", "UEDU_API_KEY", "UEDU_MODEL", "OLLAMA_MODEL")
+    saved = {k: os.environ.get(k) for k in keys}
+    try:
+        monkeypatch.setattr(config_mod, "PROJECT_ROOT", tmp_path)
+        monkeypatch.setenv("SKIP_DOTENV", "0")
+        for k in keys:
+            os.environ.pop(k, None)
+        monkeypatch.setattr(sys, "argv", ["run_server.py"])
+        monkeypatch.setattr(run_server.uvicorn, "run", lambda *args, **kwargs: None)
+
+        run_server.main()
+        assert "LLM_PROFILE" not in os.environ
+        settings = config_mod.get_settings()
+        assert settings.llm_profile == "uedu"
+        assert settings.llm_mode == "live"
+        assert settings.active_model == "uedu-code"
+
+        # Explicit --profile flag overrides .env as expected
+        monkeypatch.setattr(sys, "argv", ["run_server.py", "--profile", "ollama", "--model", "qwen2.5:7b"])
+        run_server.main()
+        assert os.environ["LLM_PROFILE"] == "ollama"
+        assert os.environ["OLLAMA_MODEL"] == "qwen2.5:7b"
+    finally:
+        for k, val in saved.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
+
+
 

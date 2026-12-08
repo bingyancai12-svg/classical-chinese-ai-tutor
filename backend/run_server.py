@@ -21,8 +21,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--profile",
         choices=["auto", "ollama", "uedu", "mock"],
-        default=os.getenv("LLM_PROFILE", "auto"),
-        help="預設 LLM 引擎模式：ollama（本機 Ollama）、uedu（學校 .env API）、mock（離線模擬）、auto（依 .env 自動判斷）",
+        default=None,
+        help="覆寫預設 LLM 引擎模式（ollama / uedu / mock / auto）；未指定時依 .env 與環境變數設定",
     )
     parser.add_argument(
         "--model",
@@ -42,18 +42,18 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    os.environ["LLM_PROFILE"] = args.profile
+    # Only override LLM_PROFILE when explicitly passed via CLI; otherwise let config.get_settings() load .env
+    if args.profile:
+        os.environ["LLM_PROFILE"] = args.profile
 
-    if args.model:
-        if args.profile == "ollama":
-            os.environ["OLLAMA_MODEL"] = args.model
-        else:
-            os.environ["UEDU_MODEL"] = args.model
-    if args.base_url:
-        if args.profile == "ollama":
-            os.environ["OLLAMA_BASE_URL"] = args.base_url
-        else:
-            os.environ["UEDU_BASE_URL"] = args.base_url
+    if args.model or args.base_url:
+        from app.config import get_settings
+
+        target_profile = args.profile or get_settings().llm_profile
+        if args.model:
+            os.environ["OLLAMA_MODEL" if target_profile == "ollama" else "UEDU_MODEL"] = args.model
+        if args.base_url:
+            os.environ["OLLAMA_BASE_URL" if target_profile == "ollama" else "UEDU_BASE_URL"] = args.base_url
 
     uvicorn.run(
         "app.main:app",
