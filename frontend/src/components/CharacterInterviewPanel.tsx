@@ -89,10 +89,12 @@ export default function CharacterInterviewPanel({
   onJumpToQuiz,
 }: CharacterInterviewPanelProps) {
   const [input, setInput] = useState("");
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const chatBoxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    const box = chatBoxRef.current;
+    if (!box || messages.length === 0) return;
+    box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
   }, [messages, sending]);
 
   const selectedCharacter =
@@ -262,7 +264,10 @@ export default function CharacterInterviewPanel({
       </div>
 
       {/* Chat Transcript */}
-      <div className="flex-1 space-y-3 overflow-y-auto rounded-xl border border-[#e7dcc7] bg-white p-4 min-h-[280px] max-h-[400px]">
+      <div
+        ref={chatBoxRef}
+        className="flex-1 space-y-3 overflow-y-auto rounded-xl border border-[#e7dcc7] bg-white p-4 min-h-[280px] max-h-[400px]"
+      >
         {messages.length === 0 && !sending ? (
           <div className="flex h-full flex-col items-center justify-center py-6 text-center text-xs text-[#7c6e59]">
             <div
@@ -440,7 +445,6 @@ export default function CharacterInterviewPanel({
             </div>
           </div>
         )}
-        <div ref={endRef} />
       </div>
 
       {/* Chat Input Box */}
