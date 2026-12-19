@@ -135,7 +135,7 @@ export function QuizPanel({
           <Lock className="h-6 w-6" />
         </div>
         <h3 className="text-sm font-bold text-[#1f1b16]">
-          先問完角色再來測驗！
+          {studyMode === "quest" ? "先問完角色再來測驗！" : "學測檢核尚未開啟"}
         </h3>
         <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[#5c5346]">
           {studyMode === "quest"
