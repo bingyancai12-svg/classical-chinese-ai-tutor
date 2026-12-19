@@ -125,16 +125,16 @@ export default function CharacterInterviewPanel({
   };
 
   return (
-    <div className="flex flex-col gap-3">
-      {/* Character Selector Strip */}
-      <div className="rounded-xl border border-[#e7dcc7] bg-[#fbf7ee] p-3">
-        <div className="mb-2 flex items-center justify-between text-xs text-[#6b5d49]">
-          <span className="font-bold text-[#3e3427]">選擇 1對1 訪談人物</span>
-          <span className="text-[11px]">
-            {studyMode === "quest" ? "本幕登場人物" : "可訪談全篇人物"}
+    <div className="flex flex-col gap-2 lg:h-full lg:min-h-0">
+      {/* Compact Character Selector Strip */}
+      <div className="shrink-0 rounded-xl border border-[#e7dcc7] bg-[#fbf7ee] p-2.5">
+        <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#6b5d49]">
+          <span className="font-bold text-[#3e3427]">訪談人物</span>
+          <span>
+            {studyMode === "quest" ? "本幕登場" : "全篇人物"}
           </span>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5">
           {availableCharacters.map((ch) => {
             const isSelected = ch.id === selectedCharacter.id;
             const isTarget = act.exploration_quest.target_character_ids.includes(
@@ -145,109 +145,105 @@ export default function CharacterInterviewPanel({
                 key={ch.id}
                 type="button"
                 onClick={() => onSelectCharacter(ch.id)}
-                className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 text-left text-xs transition ${
+                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-left text-xs transition ${
                   isSelected
-                    ? "border-[#991b1b] bg-white shadow-xs ring-2 ring-[#991b1b]/20"
+                    ? "border-[#991b1b] bg-white shadow-xs ring-1 ring-[#991b1b]/20"
                     : "border-[#dfd2b9] bg-[#fffdf9] hover:border-[#b9a585]"
                 }`}
               >
                 <span
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full font-classical text-xs font-bold text-white shadow-xs"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full font-classical text-[11px] font-bold text-white shadow-xs"
                   style={{ backgroundColor: ch.avatar_color }}
                 >
                   {ch.name.slice(-1)}
                 </span>
-                <div>
-                  <div className="font-bold text-[#1f1b16]">
-                    {ch.name}
-                    {studyMode === "quest" && isTarget && (
-                      <span className="ml-1 rounded bg-amber-100 px-1 py-0.5 text-[10px] font-semibold text-amber-800">
-                        任務
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[10px] text-[#786953]">
-                    {ch.camp.split("（")[0]}
-                  </div>
-                </div>
+                <span className="font-bold text-[#1f1b16]">{ch.name}</span>
+                {studyMode === "quest" && isTarget && (
+                  <span className="rounded bg-amber-100 px-1 py-0.5 text-[9px] font-semibold text-amber-800">
+                    任務
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
-        <div className="mt-2.5 rounded-lg bg-white/90 px-3 py-2 text-xs leading-relaxed text-[#574d3e] border border-[#eee3cf]">
+        <p
+          title={`${selectedCharacter.name}（${selectedCharacter.courtesy_or_title}）：${selectedCharacter.personality}`}
+          className="mt-1.5 truncate rounded-md border border-[#eee3cf] bg-white/90 px-2.5 py-1 text-[11px] text-[#574d3e]"
+        >
           <span className="font-bold text-[#1f1b16]">
-            {selectedCharacter.name}（{selectedCharacter.courtesy_or_title}）
+            {selectedCharacter.name}
           </span>
           ：{selectedCharacter.personality}
-        </div>
+        </p>
       </div>
 
-      {/* Mode 1 Exploration Quest Card */}
+      {/* Mode 1 Exploration Quest Card (Compact) */}
       {studyMode === "quest" && (
         <div
-          className={`rounded-xl border p-3.5 transition ${
+          className={`shrink-0 rounded-xl border px-3 py-2 transition ${
             questCompleted
               ? "border-teal-300 bg-teal-50/75"
               : "border-amber-300 bg-amber-50/70"
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#1f1b16]">
+            <div className="flex min-w-0 items-center gap-1.5 text-xs font-bold text-[#1f1b16]">
               {questCompleted ? (
-                <CheckCircle2 className="h-4 w-4 text-teal-700" />
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-teal-700" />
               ) : (
-                <Sparkles className="h-4 w-4 text-amber-700" />
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-700" />
               )}
-              <span>本幕任務：{act.exploration_quest.title}</span>
+              <span className="truncate">
+                任務：{act.exploration_quest.title}
+              </span>
             </div>
             {questCompleted ? (
               <button
                 type="button"
                 onClick={onJumpToQuiz}
-                className="rounded-full bg-teal-700 px-3 py-1 text-[11px] font-semibold text-white shadow-xs hover:bg-teal-800 transition"
+                className="shrink-0 rounded-full bg-teal-700 px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-xs hover:bg-teal-800 transition"
               >
-                前往幕末小測驗 →
+                幕末小測驗 →
               </button>
             ) : (
-              <span className="rounded-full bg-amber-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-amber-950">
+              <span className="shrink-0 rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-semibold text-amber-950">
                 進行中
               </span>
             )}
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-[#4f4537]">
+          <p
+            title={act.exploration_quest.description}
+            className="mt-1 line-clamp-1 text-[11px] text-[#4f4537]"
+          >
             {act.exploration_quest.description}
           </p>
 
-          <div className="mt-2.5">
-            <div className="mb-1.5 text-[11px] font-semibold text-[#6b5d49]">
-              💡 推薦提問（點擊即發問）：
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {act.exploration_quest.suggested_questions.map((sq, idx) => (
-                <button
-                  key={`${sq.character_id}-${idx}`}
-                  type="button"
-                  disabled={sending}
-                  onClick={() =>
-                    handleSuggestedClick(sq.character_id, sq.question)
-                  }
-                  className={`rounded-lg border px-2.5 py-1 text-left text-xs transition ${
-                    showHintBox
-                      ? "border-amber-500 bg-amber-100/90 font-semibold text-amber-950 ring-2 ring-amber-400/50 hover:bg-amber-200"
-                      : "border-[#dacbb0] bg-white text-[#463c2d] hover:border-amber-500 hover:bg-amber-50"
-                  }`}
-                >
-                  {sq.label}
-                </button>
-              ))}
-            </div>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {act.exploration_quest.suggested_questions.map((sq, idx) => (
+              <button
+                key={`${sq.character_id}-${idx}`}
+                type="button"
+                disabled={sending}
+                onClick={() =>
+                  handleSuggestedClick(sq.character_id, sq.question)
+                }
+                className={`rounded-md border px-2 py-0.5 text-left text-[11px] transition ${
+                  showHintBox
+                    ? "border-amber-500 bg-amber-100/90 font-semibold text-amber-950 ring-1 ring-amber-400/50 hover:bg-amber-200"
+                    : "border-[#dacbb0] bg-white text-[#463c2d] hover:border-amber-500 hover:bg-amber-50"
+                }`}
+              >
+                💡 {sq.label}
+              </button>
+            ))}
           </div>
 
           {showHintBox && (
-            <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-amber-400 bg-white/95 p-2.5 text-xs text-amber-950">
-              <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <div className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-amber-400 bg-white/95 px-2.5 py-1.5 text-[11px] text-amber-950">
+              <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
               <div>
-                <span className="font-semibold">防卡關提示：</span>
+                <span className="font-semibold">提示：</span>
                 {act.exploration_quest.hint}
               </div>
             </div>
@@ -255,18 +251,10 @@ export default function CharacterInterviewPanel({
         </div>
       )}
 
-      {/* Persistent Single Trust Banner */}
-      <div className="flex items-center gap-2 rounded-lg border border-[#ebe0cb] bg-[#fbf7ee] px-3 py-1.5 text-[11px] text-[#6d5f4c]">
-        <ScrollText className="h-3.5 w-3.5 shrink-0 text-[#991b1b]" />
-        <span>
-          角色回覆為 <strong>AI 情境演繹</strong>（嚴格依當幕所知推演並附原典依據），考試原文請以左側為準。
-        </span>
-      </div>
-
-      {/* Chat Transcript */}
+      {/* Chat Transcript (Fills remaining height, scrolls internally) */}
       <div
         ref={chatBoxRef}
-        className="flex-1 space-y-3 overflow-y-auto rounded-xl border border-[#e7dcc7] bg-white p-4 min-h-[280px] max-h-[400px]"
+        className="flex-1 space-y-3 overflow-y-auto rounded-xl border border-[#e7dcc7] bg-white p-3.5 min-h-[240px] lg:min-h-0"
       >
         {messages.length === 0 && !sending ? (
           <div className="flex h-full flex-col items-center justify-center py-6 text-center text-xs text-[#7c6e59]">
@@ -448,24 +436,30 @@ export default function CharacterInterviewPanel({
       </div>
 
       {/* Chat Input Box */}
-      <form onSubmit={handleSubmit} className="flex gap-2">
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          disabled={sending}
-          placeholder={`向「${selectedCharacter.name}」發問（例如：為什麼這麼決定？）`}
-          className="flex-1 rounded-xl border border-[#d6c7aa] bg-white px-3.5 py-2.5 text-sm text-[#1f1b16] placeholder-[#9c8c74] focus:border-[#991b1b] focus:outline-none focus:ring-2 focus:ring-[#991b1b]/15"
-        />
-        <button
-          type="submit"
-          disabled={sending || !input.trim()}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#991b1b] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#7f1d1d] disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Send className="h-4 w-4" />
-          送出
-        </button>
-      </form>
+      <div className="shrink-0">
+        <form onSubmit={handleSubmit} className="flex gap-2">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            disabled={sending}
+            placeholder={`向「${selectedCharacter.name}」發問（例如：為什麼這麼決定？）`}
+            className="flex-1 rounded-xl border border-[#d6c7aa] bg-white px-3 py-2 text-sm text-[#1f1b16] placeholder-[#9c8c74] focus:border-[#991b1b] focus:outline-none focus:ring-2 focus:ring-[#991b1b]/15"
+          />
+          <button
+            type="submit"
+            disabled={sending || !input.trim()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#991b1b] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#7f1d1d] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Send className="h-4 w-4" />
+            送出
+          </button>
+        </form>
+        <p className="mt-1 flex items-center gap-1 px-0.5 text-[10px] text-[#8a7a63]">
+          <ScrollText className="h-3 w-3 shrink-0 text-[#991b1b]" />
+          角色回覆為 AI 情境演繹（依當幕所知推演），考試原文請以左側為準。
+        </p>
+      </div>
     </div>
   );
 }

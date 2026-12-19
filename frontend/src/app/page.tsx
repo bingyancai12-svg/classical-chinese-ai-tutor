@@ -322,30 +322,6 @@ export default function LiteraryInteractivePage() {
     }
   };
 
-  const handlePickCharacterFromBanner = async (charId: string) => {
-    setRightTab("interview");
-    if (progress?.study_mode === "free") {
-      setSelectedCharacterId(charId);
-      return;
-    }
-    // In quest mode, switch to the first unlocked act where this character appears, or stay and notify
-    if (currentActObj?.active_character_ids.includes(charId)) {
-      setSelectedCharacterId(charId);
-      return;
-    }
-    const unlockedAct = themeDetail?.theme.acts.find(
-      (a) =>
-        a.act_number <= (progress?.highest_unlocked_act ?? 1) &&
-        a.active_character_ids.includes(charId)
-    );
-    if (unlockedAct) {
-      await handleSelectAct(unlockedAct.act_number);
-      setSelectedCharacterId(charId);
-    } else {
-      showToast("此人物將於後續幕次登場，或切換為「自由閱讀模式」直接訪談！");
-    }
-  };
-
   const handleSendCharacterMessage = async (message: string) => {
     if (!currentActObj) return;
     const charId = selectedCharacterId;
@@ -502,9 +478,9 @@ export default function LiteraryInteractivePage() {
     progress.off_target_turns_by_act[String(currentActObj.act_number)] ?? 0;
 
   return (
-    <div className="min-h-screen pb-12">
+    <div className="min-h-screen pb-8 lg:flex lg:h-screen lg:flex-col lg:overflow-hidden lg:pb-0">
       {/* Clean Single-Row Production Header */}
-      <header className="sticky top-0 z-30 border-b border-[#dfd2b9] bg-[#fffdf9]/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 shrink-0 border-b border-[#dfd2b9] bg-[#fffdf9]/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           {/* Brand + Theme Selector */}
           <div className="flex items-center gap-3">
@@ -695,9 +671,9 @@ export default function LiteraryInteractivePage() {
         </div>
       )}
 
-      <main className="mx-auto max-w-[1440px] px-4 pt-5 sm:px-6">
+      <main className="mx-auto w-full max-w-[1440px] px-4 pt-3 sm:px-6 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:overflow-hidden lg:pb-3">
         {errorBanner && (
-          <div className="mb-4 flex items-center justify-between rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-900">
+          <div className="mb-3 shrink-0 flex items-center justify-between rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-900">
             <span>⚠️ {errorBanner}</span>
             <button
               type="button"
@@ -709,87 +685,101 @@ export default function LiteraryInteractivePage() {
           </div>
         )}
 
-        {/* Dismissible Onboarding & Cast Strip */}
-        {showOnboarding && (
-          <OnboardingBanner
-            title={theme.title}
-            era={theme.era}
-            summary={theme.summary}
-            characters={theme.characters}
-            studyMode={progress.study_mode}
-            onDismiss={handleDismissOnboarding}
-            onPickCharacter={handlePickCharacterFromBanner}
-          />
-        )}
+        {/* Main Two-Column Workbench (One-Page Right Workspace on Desktop) */}
+        <div className="grid grid-cols-1 items-start gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-12 lg:items-stretch">
+          {/* Left: Story Background + Compact Act Stepper + Canonical Text Stage (Independently Scrollable on Desktop) */}
+          <div className="flex flex-col gap-3 lg:col-span-7 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+            {showOnboarding ? (
+              <OnboardingBanner
+                title={theme.title}
+                era={theme.era}
+                summary={theme.summary}
+                studyMode={progress.study_mode}
+                onDismiss={handleDismissOnboarding}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={handleReopenGuide}
+                className="flex shrink-0 items-center justify-between rounded-xl border border-[#dfd2b9] bg-[#fbf5e8] px-3.5 py-2 text-left text-xs font-medium text-[#4a3f30] transition hover:border-[#b9a585] hover:bg-[#fffdf9]"
+              >
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#991b1b]">
+                  <BookOpen className="h-3.5 w-3.5" />
+                  《{theme.title}》跨時空研讀導覽 · {theme.era}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] text-[#756550]">
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  展開背景與導覽
+                </span>
+              </button>
+            )}
 
-        {/* Sleek Horizontal Connected 5-Act Stepper */}
-        <div className="mb-5 rounded-2xl border border-[#dfd2b9] bg-[#fffdf9] px-5 py-3.5 shadow-xs">
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-            {theme.acts.map((a) => {
-              const isCurrent = a.act_number === currentActObj.act_number;
-              const isLocked =
-                progress.study_mode === "quest" &&
-                a.act_number > progress.highest_unlocked_act;
-              const isDone =
-                progress.study_mode === "quest"
-                  ? progress.passed_quiz_acts.includes(a.act_number)
-                  : a.act_number < currentActObj.act_number;
+            {/* Compact 5-Act Stepper matching left column width */}
+            <div className="shrink-0 rounded-2xl border border-[#dfd2b9] bg-[#fffdf9] px-3 py-2.5 shadow-xs">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                {theme.acts.map((a) => {
+                  const isCurrent = a.act_number === currentActObj.act_number;
+                  const isLocked =
+                    progress.study_mode === "quest" &&
+                    a.act_number > progress.highest_unlocked_act;
+                  const isDone =
+                    progress.study_mode === "quest"
+                      ? progress.passed_quiz_acts.includes(a.act_number)
+                      : a.act_number < currentActObj.act_number;
+                  const shortTitle = a.title.replace(/^第.+?幕｜/, "");
 
-              return (
-                <button
-                  key={a.act_number}
-                  type="button"
-                  disabled={isLocked}
-                  onClick={() => handleSelectAct(a.act_number)}
-                  className={`group flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition ${
-                    isCurrent
-                      ? "border-[#991b1b] bg-[#fef2f2]/90 shadow-xs ring-2 ring-[#991b1b]/15"
-                      : isLocked
-                      ? "cursor-not-allowed border-[#ebe0cb] bg-stone-100/70 opacity-60"
-                      : "border-[#e6dac3] bg-[#fbf7ee] hover:border-[#b9a585] hover:bg-white"
-                  }`}
-                >
-                  <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                      isCurrent
-                        ? "bg-[#991b1b] text-white"
-                        : isDone
-                        ? "bg-teal-700 text-white"
-                        : isLocked
-                        ? "bg-stone-300 text-stone-600"
-                        : "bg-[#e7dcc7] text-[#4a3f30]"
-                    }`}
-                  >
-                    {isLocked ? (
-                      <Lock className="h-3 w-3" />
-                    ) : isDone ? (
-                      <Check className="h-3.5 w-3.5" />
-                    ) : (
-                      a.act_number
-                    )}
-                  </span>
-                  <div className="min-w-0">
-                    <div
-                      className={`text-[10px] font-bold ${
-                        isCurrent ? "text-[#991b1b]" : "text-[#756550]"
+                  return (
+                    <button
+                      key={a.act_number}
+                      type="button"
+                      disabled={isLocked}
+                      title={a.title}
+                      onClick={() => handleSelectAct(a.act_number)}
+                      className={`group flex items-center gap-1.5 rounded-xl border px-2 py-1.5 text-left transition ${
+                        isCurrent
+                          ? "border-[#991b1b] bg-[#fef2f2]/90 shadow-xs ring-1 ring-[#991b1b]/20"
+                          : isLocked
+                          ? "cursor-not-allowed border-[#ebe0cb] bg-stone-100/70 opacity-60"
+                          : "border-[#e6dac3] bg-[#fbf7ee] hover:border-[#b9a585] hover:bg-white"
                       }`}
                     >
-                      第 {a.act_number} 幕
-                    </div>
-                    <div className="truncate text-xs font-bold text-[#1f1b16]">
-                      {a.title.replace(/^第.+?幕｜/, "")}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                      <span
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                          isCurrent
+                            ? "bg-[#991b1b] text-white"
+                            : isDone
+                            ? "bg-teal-700 text-white"
+                            : isLocked
+                            ? "bg-stone-300 text-stone-600"
+                            : "bg-[#e7dcc7] text-[#4a3f30]"
+                        }`}
+                      >
+                        {isLocked ? (
+                          <Lock className="h-2.5 w-2.5" />
+                        ) : isDone ? (
+                          <Check className="h-3 w-3" />
+                        ) : (
+                          a.act_number
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <div
+                          className={`text-[10px] font-bold leading-tight ${
+                            isCurrent ? "text-[#991b1b]" : "text-[#756550]"
+                          }`}
+                        >
+                          第{a.act_number}幕
+                        </div>
+                        <div className="truncate text-[11px] font-semibold leading-tight text-[#1f1b16]">
+                          {shortTitle}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-        {/* Main Two-Column Workbench (Sticky Right Workspace on Desktop) */}
-        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-          {/* Left: Canonical Text Stage */}
-          <div className="lg:col-span-7">
             <ClassicalStage
               act={currentActObj}
               totalActs={theme.acts.length}
@@ -802,10 +792,10 @@ export default function LiteraryInteractivePage() {
             />
           </div>
 
-          {/* Right: Sticky Multi-Tab Interactive Workspace */}
-          <div className="lg:sticky lg:top-20 lg:col-span-5">
-            <div className="flex flex-col rounded-2xl border border-[#dfd2b9] bg-[#fffdf9] shadow-sm">
-              <div className="grid grid-cols-4 border-b border-[#e9dec8] bg-[#f7f1e3] p-1.5 rounded-t-2xl text-xs font-semibold">
+          {/* Right: Full-Height Multi-Tab Interactive Workspace */}
+          <div className="lg:col-span-5 lg:flex lg:min-h-0 lg:flex-col">
+            <div className="flex flex-col rounded-2xl border border-[#dfd2b9] bg-[#fffdf9] shadow-sm lg:h-full lg:min-h-0">
+              <div className="shrink-0 grid grid-cols-4 border-b border-[#e9dec8] bg-[#f7f1e3] p-1.5 rounded-t-2xl text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => setRightTab("interview")}
@@ -859,7 +849,13 @@ export default function LiteraryInteractivePage() {
                 </button>
               </div>
 
-              <div className="p-4">
+              <div
+                className={`p-3 lg:min-h-0 lg:flex-1 ${
+                  rightTab === "interview"
+                    ? "lg:flex lg:flex-col lg:overflow-hidden"
+                    : "lg:overflow-y-auto"
+                }`}
+              >
                 {rightTab === "interview" && (
                   <CharacterInterviewPanel
                     act={currentActObj}
