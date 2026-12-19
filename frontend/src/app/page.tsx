@@ -81,6 +81,7 @@ export default function LiteraryInteractivePage() {
   const [showOnboarding, setShowOnboarding] = useState<boolean>(true);
   const [profileMenuOpen, setProfileMenuOpen] = useState<boolean>(false);
   const [newNickname, setNewNickname] = useState<string>("");
+  const [hasEnteredFinalAct, setHasEnteredFinalAct] = useState<boolean>(false);
 
   const [loading, setLoading] = useState<boolean>(true);
   const [sendingCharacterId, setSendingCharacterId] = useState<string | null>(
@@ -91,6 +92,9 @@ export default function LiteraryInteractivePage() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const actsForFinal = themeDetail?.theme.acts ?? [];
+  const finalActNumber = actsForFinal.length > 0 ? actsForFinal[actsForFinal.length - 1].act_number : actsForFinal.length;
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -243,6 +247,7 @@ export default function LiteraryInteractivePage() {
     setProfileMenuOpen(false);
     setQuizSubmissions({});
     setFocusedQuiz(null);
+    setHasEnteredFinalAct(false);
     await loadWorkspace(pid, selectedThemeId);
   };
 
@@ -293,6 +298,7 @@ export default function LiteraryInteractivePage() {
       await literaryApi.resetProfile(activeProfileId, selectedThemeId);
       setQuizSubmissions({});
       setFocusedQuiz(null);
+      setHasEnteredFinalAct(false);
       await loadWorkspace(activeProfileId, selectedThemeId);
       showToast("已將本篇學習進度重置回第一幕");
     } catch {
@@ -309,8 +315,8 @@ export default function LiteraryInteractivePage() {
         target_act: targetAct,
       });
       setProgress(prog);
-      setRightTab("interview");
       setFocusedQuiz(null);
+      if (targetAct === finalActNumber) setHasEnteredFinalAct(true);
       const actObj = themeDetail?.theme.acts.find(
         (a) => a.act_number === targetAct
       );
@@ -478,6 +484,7 @@ export default function LiteraryInteractivePage() {
   const questCompleted = progress.completed_quest_acts.includes(
     currentActObj.act_number
   );
+  const quizUnlocked = progress.completed_quest_acts.includes(finalActNumber) || (progress.study_mode === "free" && hasEnteredFinalAct);
   const quizPassed = progress.passed_quiz_acts.includes(
     currentActObj.act_number
   );
@@ -515,6 +522,7 @@ export default function LiteraryInteractivePage() {
                 setSelectedThemeId(nextId);
                 setQuizSubmissions({});
                 setFocusedQuiz(null);
+                setHasEnteredFinalAct(false);
                 await loadWorkspace(activeProfileId, nextId);
               }}
               className="rounded-xl border border-[#d6c7aa] bg-[#fbf7ee] px-3 py-1.5 text-xs font-bold text-[#1f1b16] focus:border-[#991b1b] focus:outline-none"
@@ -902,7 +910,7 @@ export default function LiteraryInteractivePage() {
                     allActs={theme.acts}
                     finalQuizzes={theme.final_quizzes}
                     studyMode={progress.study_mode}
-                    questCompletedForCurrentAct={questCompleted}
+                    quizUnlocked={quizUnlocked}
                     quizPassedForCurrentAct={quizPassed}
                     quizResults={progress.quiz_results}
                     submissions={quizSubmissions}

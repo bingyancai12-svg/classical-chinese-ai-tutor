@@ -34,7 +34,7 @@ interface QuizPanelProps {
   allActs: Act[];
   finalQuizzes: QuizQuestion[];
   studyMode: StudyMode;
-  questCompletedForCurrentAct: boolean;
+  quizUnlocked: boolean;
   quizPassedForCurrentAct: boolean;
   quizResults: Record<string, boolean>;
   submissions: Record<string, QuizSubmissionResponse>;
@@ -53,7 +53,7 @@ export function QuizPanel({
   allActs,
   finalQuizzes,
   studyMode,
-  questCompletedForCurrentAct,
+  quizUnlocked,
   quizPassedForCurrentAct,
   quizResults,
   submissions,
@@ -68,8 +68,9 @@ export function QuizPanel({
   >({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
 
-  const isLockedInQuestMode =
-    studyMode === "quest" && !questCompletedForCurrentAct;
+  const finalActNumber = allActs[allActs.length - 1]?.act_number ?? allActs.length;
+
+  const isLocked = !quizUnlocked;
 
   const displayedQuizzes: Array<{ groupLabel: string; quiz: QuizQuestion }> =
     studyMode === "quest"
@@ -78,12 +79,10 @@ export function QuizPanel({
             groupLabel: `第 ${act.act_number} 幕`,
             quiz: q,
           })),
-          ...(act.act_number === allActs.length
-            ? finalQuizzes.map((q) => ({
-                groupLabel: "全篇學測統整",
-                quiz: q,
-              }))
-            : []),
+          ...finalQuizzes.map((q) => ({
+            groupLabel: "全篇學測統整",
+            quiz: q,
+          })),
         ]
       : [
           ...allActs.flatMap((a) =>
@@ -92,12 +91,10 @@ export function QuizPanel({
               quiz: q,
             }))
           ),
-          ...(act.act_number === allActs.length
-            ? finalQuizzes.map((q) => ({
-                groupLabel: "全篇學測統整",
-                quiz: q,
-              }))
-            : []),
+          ...finalQuizzes.map((q) => ({
+            groupLabel: "全篇學測統整",
+            quiz: q,
+          })),
         ];
 
   const solvedCount = displayedQuizzes.filter(
@@ -131,7 +128,7 @@ export function QuizPanel({
     }
   };
 
-  if (isLockedInQuestMode) {
+  if (isLocked) {
     return (
       <div className="flex flex-col items-center justify-center rounded-xl border border-amber-300 bg-amber-50/75 p-8 text-center">
         <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-800">
@@ -141,8 +138,9 @@ export function QuizPanel({
           先問完角色再來測驗！
         </h3>
         <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[#5c5346]">
-          目前處於「闖關學習模式」，請先回到「角色訪談」完成第 {act.act_number}{" "}
-          幕的探索任務（可直接點推薦提問卡），本幕學測檢核題就會立即開啟。
+          {studyMode === "quest"
+            ? `目前處於「闖關學習模式」，請先完成第 ${finalActNumber} 幕的探索任務，學測檢核才會開放。`
+            : `請先前往第 ${finalActNumber} 幕點亮學測檢核，之後跳到任何一幕都會保持開啟。`}
         </p>
       </div>
     );
@@ -151,11 +149,7 @@ export function QuizPanel({
   return (
     <div className="space-y-4 overflow-y-auto max-h-[600px] pr-1">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e7dcc7] bg-[#fbf7ee] px-4 py-2.5 text-xs text-[#4f4537]">
-        <span>
-          {studyMode === "quest"
-            ? "🎯 答對本幕所有題目即可解鎖下一幕"
-            : "📖 自由閱讀總檢核卷（涵蓋學測四大素養維度）"}
-        </span>
+        <span>📖 學測檢核卷（涵蓋學測四大素養維度）</span>
         <span className="rounded-full bg-white px-2.5 py-0.5 font-semibold text-[#6b4c24] border border-[#e2d6bf]">
           已完成 {solvedCount} / {displayedQuizzes.length} 題
         </span>
