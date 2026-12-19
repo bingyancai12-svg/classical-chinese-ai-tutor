@@ -39,6 +39,7 @@ interface CharacterInterviewPanelProps {
   offTargetTurns: number;
   inspectorEnabled: boolean;
   sending: boolean;
+  sendingCharacterId: string | null;
   onSendMessage: (message: string, characterId?: string) => Promise<void>;
   onCiteClick: (segmentId: string, actNumber: number) => void;
   onJumpToQuiz: () => void;
@@ -84,6 +85,7 @@ export default function CharacterInterviewPanel({
   offTargetTurns,
   inspectorEnabled,
   sending,
+  sendingCharacterId,
   onSendMessage,
   onCiteClick,
   onJumpToQuiz,
@@ -418,7 +420,7 @@ export default function CharacterInterviewPanel({
         )}
 
         {/* Animated Typing Indicator */}
-        {sending && (
+        {sending && sendingCharacterId === selectedCharacter.id && (
           <div className="flex flex-col items-start">
             <span className="mb-1 text-[11px] font-bold text-[#3e3427]">
               {selectedCharacter.name}

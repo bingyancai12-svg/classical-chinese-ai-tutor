@@ -83,7 +83,9 @@ export default function LiteraryInteractivePage() {
   const [newNickname, setNewNickname] = useState<string>("");
 
   const [loading, setLoading] = useState<boolean>(true);
-  const [sendingChat, setSendingChat] = useState<boolean>(false);
+  const [sendingCharacterId, setSendingCharacterId] = useState<string | null>(
+    null
+  );
   const [sendingTutor, setSendingTutor] = useState<boolean>(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -341,7 +343,7 @@ export default function LiteraryInteractivePage() {
       [chatKey]: [...(prev[chatKey] ?? []), userItem],
     }));
 
-    setSendingChat(true);
+    setSendingCharacterId(charId);
     setErrorBanner(null);
     try {
       const res = await literaryApi.chatWithCharacter({
@@ -371,7 +373,7 @@ export default function LiteraryInteractivePage() {
     } catch {
       setErrorBanner("發送問題失敗，請再試一次。");
     } finally {
-      setSendingChat(false);
+      setSendingCharacterId(null);
     }
   };
 
@@ -877,7 +879,8 @@ export default function LiteraryInteractivePage() {
                     questCompleted={questCompleted}
                     offTargetTurns={offTargetTurns}
                     inspectorEnabled={inspectorEnabled}
-                    sending={sendingChat}
+                    sending={sendingCharacterId !== null}
+                    sendingCharacterId={sendingCharacterId}
                     onSendMessage={handleSendCharacterMessage}
                     onCiteClick={handleCiteClick}
                     onJumpToQuiz={() => setRightTab("quiz")}
