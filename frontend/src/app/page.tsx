@@ -307,6 +307,8 @@ export default function LiteraryInteractivePage() {
         target_act: targetAct,
       });
       setProgress(prog);
+      setRightTab("interview");
+      setFocusedQuiz(null);
       const actObj = themeDetail?.theme.acts.find(
         (a) => a.act_number === targetAct
       );
@@ -507,6 +509,7 @@ export default function LiteraryInteractivePage() {
                 const nextId = e.target.value;
                 setSelectedThemeId(nextId);
                 setQuizSubmissions({});
+                setFocusedQuiz(null);
                 await loadWorkspace(activeProfileId, nextId);
               }}
               className="rounded-xl border border-[#d6c7aa] bg-[#fbf7ee] px-3 py-1.5 text-xs font-bold text-[#1f1b16] focus:border-[#991b1b] focus:outline-none"
