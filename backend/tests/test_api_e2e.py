@@ -325,4 +325,128 @@ def test_run_server_respects_dotenv_when_profile_flag_omitted(monkeypatch, tmp_p
                 os.environ[k] = val
 
 
+def test_quest_and_free_mode_act_progress_are_tracked_separately(client: TestClient) -> None:
+    prof = client.post("/api/profiles", json={"nickname": "雙模式測試生"}).json()
+    pid = prof["id"]
+
+    # Free mode jumps straight to Act 5
+    client.patch(f"/api/profiles/{pid}/mode", json={"study_mode": "free"})
+    adv = client.post(
+        "/api/acts/advance",
+        json={"profile_id": pid, "theme_id": "hongmenyan", "target_act": 5},
+    )
+    assert adv.status_code == 200
+    assert adv.json()["current_act"] == 5
+
+    # Switching back to quest: quest progress stays at Act 1 and jumping is still blocked
+    client.patch(f"/api/profiles/{pid}/mode", json={"study_mode": "quest"})
+    prog = client.get(f"/api/progress/{pid}/hongmenyan").json()
+    assert prog["current_act"] == 1
+    assert prog["highest_unlocked_act"] == 1
+    blocked = client.post(
+        "/api/acts/advance",
+        json={"profile_id": pid, "theme_id": "hongmenyan", "target_act": 2},
+    )
+    assert blocked.status_code == 400
+
+    # Switching back to free: Act 5 is preserved
+    client.patch(f"/api/profiles/{pid}/mode", json={"study_mode": "free"})
+    prog = client.get(f"/api/progress/{pid}/hongmenyan").json()
+    assert prog["current_act"] == 5
+
+
+def test_quest_unlock_does_not_leak_into_free_mode(client: TestClient) -> None:
+    prof = client.post("/api/profiles", json={"nickname": "反向驗證生"}).json()
+    pid = prof["id"]
+
+    # Complete Act 1 quest and unlock Act 2 in quest mode
+    client.post(
+        "/api/chat/character",
+        json={
+            "profile_id": pid,
+            "theme_id": "hongmenyan",
+            "act_number": 1,
+            "character_id": "xiangyu",
+            "message": "項王為何還沒見到劉邦，就下令明天一早要擊破沛公軍？",
+        },
+    )
+    adv = client.post(
+        "/api/acts/advance",
+        json={"profile_id": pid, "theme_id": "hongmenyan", "target_act": 2},
+    )
+    assert adv.status_code == 200
+
+    # Switch to free mode: free track starts at Act 1 and can jump freely
+    client.patch(f"/api/profiles/{pid}/mode", json={"study_mode": "free"})
+    prog = client.get(f"/api/progress/{pid}/hongmenyan").json()
+    assert prog["current_act"] == 1
+    assert prog["highest_unlocked_act"] == 1
+    adv = client.post(
+        "/api/acts/advance",
+        json={"profile_id": pid, "theme_id": "hongmenyan", "target_act": 5},
+    )
+    assert adv.status_code == 200
+
+    # Switch back to quest: quest progress is still Act 2
+    client.patch(f"/api/profiles/{pid}/mode", json={"study_mode": "quest"})
+    prog = client.get(f"/api/progress/{pid}/hongmenyan").json()
+    assert prog["current_act"] == 2
+    assert prog["highest_unlocked_act"] == 2
+
+
+def test_legacy_progress_db_migrates_and_persists(test_settings) -> None:
+    import sqlite3
+
+    from app.services.storage import StorageService, DEFAULT_PROFILE_ID
+
+    # Simulate an old DB whose progress table lacks the free-mode columns
+    conn = sqlite3.connect(test_settings.db_path)
+    conn.executescript(
+        """
+        CREATE TABLE profiles (
+            id TEXT PRIMARY KEY,
+            nickname TEXT NOT NULL,
+            study_mode TEXT NOT NULL DEFAULT 'quest',
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE progress (
+            profile_id TEXT NOT NULL,
+            theme_id TEXT NOT NULL,
+            current_act INTEGER NOT NULL DEFAULT 1,
+            highest_unlocked_act INTEGER NOT NULL DEFAULT 1,
+            completed_quest_acts TEXT NOT NULL DEFAULT '[]',
+            passed_quiz_acts TEXT NOT NULL DEFAULT '[]',
+            off_target_turns TEXT NOT NULL DEFAULT '{}',
+            quiz_results TEXT NOT NULL DEFAULT '{}',
+            PRIMARY KEY (profile_id, theme_id),
+            FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE
+        );
+        """
+    )
+    conn.execute(
+        "INSERT INTO profiles (id, nickname, study_mode, created_at) VALUES (?, ?, 'quest', ?)",
+        (DEFAULT_PROFILE_ID, "舊存檔", "2026-01-01T00:00:00+00:00"),
+    )
+    conn.execute(
+        "INSERT INTO progress (profile_id, theme_id, current_act, highest_unlocked_act) VALUES (?, 'hongmenyan', 3, 3)",
+        (DEFAULT_PROFILE_ID,),
+    )
+    conn.commit()
+    conn.close()
+
+    # Opening the old DB migrates it and keeps quest progress intact
+    storage = StorageService(test_settings.db_path)
+    prog = storage.get_or_init_progress(DEFAULT_PROFILE_ID, "hongmenyan")
+    assert prog.current_act == 3
+    assert prog.highest_unlocked_act == 3
+
+    # "Refresh": re-instantiating on the same DB preserves state; free track starts fresh
+    storage2 = StorageService(test_settings.db_path)
+    prog2 = storage2.get_or_init_progress(DEFAULT_PROFILE_ID, "hongmenyan")
+    assert prog2.current_act == 3
+    storage2.update_study_mode(DEFAULT_PROFILE_ID, "free")
+    prog3 = storage2.get_or_init_progress(DEFAULT_PROFILE_ID, "hongmenyan")
+    assert prog3.current_act == 1
+
+
 

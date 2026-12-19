@@ -54,6 +54,8 @@ class StorageService:
                     theme_id TEXT NOT NULL,
                     current_act INTEGER NOT NULL DEFAULT 1,
                     highest_unlocked_act INTEGER NOT NULL DEFAULT 1,
+                    free_current_act INTEGER NOT NULL DEFAULT 1,
+                    free_highest_unlocked_act INTEGER NOT NULL DEFAULT 1,
                     completed_quest_acts TEXT NOT NULL DEFAULT '[]',
                     passed_quiz_acts TEXT NOT NULL DEFAULT '[]',
                     off_target_turns TEXT NOT NULL DEFAULT '{}',
@@ -76,6 +78,15 @@ class StorageService:
                 );
                 """
             )
+            columns = {r["name"] for r in conn.execute("PRAGMA table_info(progress)")}
+            if "free_current_act" not in columns:
+                conn.execute(
+                    "ALTER TABLE progress ADD COLUMN free_current_act INTEGER NOT NULL DEFAULT 1"
+                )
+            if "free_highest_unlocked_act" not in columns:
+                conn.execute(
+                    "ALTER TABLE progress ADD COLUMN free_highest_unlocked_act INTEGER NOT NULL DEFAULT 1"
+                )
             row = conn.execute(
                 "SELECT id FROM profiles WHERE id = ?", (DEFAULT_PROFILE_ID,)
             ).fetchone()
@@ -173,12 +184,18 @@ class StorageService:
             ).fetchone()
 
         raw_turns = json.loads(row["off_target_turns"])
+        if profile.study_mode == "free":
+            current_act = row["free_current_act"]
+            highest_unlocked_act = row["free_highest_unlocked_act"]
+        else:
+            current_act = row["current_act"]
+            highest_unlocked_act = row["highest_unlocked_act"]
         return ProgressStateOut(
             profile_id=profile_id,
             theme_id=theme_id,
             study_mode=profile.study_mode,
-            current_act=row["current_act"],
-            highest_unlocked_act=row["highest_unlocked_act"],
+            current_act=current_act,
+            highest_unlocked_act=highest_unlocked_act,
             completed_quest_acts=json.loads(row["completed_quest_acts"]),
             passed_quiz_acts=json.loads(row["passed_quiz_acts"]),
             off_target_turns_by_act={int(k): int(v) for k, v in raw_turns.items()},
@@ -186,12 +203,15 @@ class StorageService:
         )
 
     def save_progress(self, state: ProgressStateOut) -> None:
+        if state.study_mode == "free":
+            act_columns = "free_current_act = ?, free_highest_unlocked_act = ?"
+        else:
+            act_columns = "current_act = ?, highest_unlocked_act = ?"
         with self._conn() as conn:
             conn.execute(
-                """
+                f"""
                 UPDATE progress
-                SET current_act = ?,
-                    highest_unlocked_act = ?,
+                SET {act_columns},
                     completed_quest_acts = ?,
                     passed_quiz_acts = ?,
                     off_target_turns = ?,
