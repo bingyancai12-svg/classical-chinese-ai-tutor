@@ -39,7 +39,7 @@ interface CharacterInterviewPanelProps {
   offTargetTurns: number;
   inspectorEnabled: boolean;
   sending: boolean;
-  onSendMessage: (message: string) => Promise<void>;
+  onSendMessage: (message: string, characterId?: string) => Promise<void>;
   onCiteClick: (segmentId: string, actNumber: number) => void;
   onJumpToQuiz: () => void;
 }
@@ -121,7 +121,7 @@ export default function CharacterInterviewPanel({
     if (charId !== selectedCharacterId) {
       onSelectCharacter(charId);
     }
-    await onSendMessage(question);
+    await onSendMessage(question, charId);
   };
 
   return (

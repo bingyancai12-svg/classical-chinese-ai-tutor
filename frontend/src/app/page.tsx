@@ -324,9 +324,12 @@ export default function LiteraryInteractivePage() {
     }
   };
 
-  const handleSendCharacterMessage = async (message: string) => {
+  const handleSendCharacterMessage = async (
+    message: string,
+    characterId?: string
+  ) => {
     if (!currentActObj) return;
-    const charId = selectedCharacterId;
+    const charId = characterId ?? selectedCharacterId;
     const chatKey = `${currentActObj.act_number}:${charId}`;
     const userItem: LocalChatItem = {
       id: `local-u-${Date.now()}`,
