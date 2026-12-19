@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -15,7 +14,7 @@ if str(BACKEND_ROOT) not in sys.path:
 
 from app.config import get_settings
 from app.models.theme import ThemePack
-from app.services.llm_client import MockLLMProvider, OpenAIUeduProvider
+from app.services.llm_client import build_llm_provider
 
 
 async def build_theme_draft(
@@ -25,17 +24,30 @@ async def build_theme_draft(
     source_work: str,
     author: str,
     output_path: Path,
-    mode: str,
+    profile: str,
+    model: str | None = None,
+    base_url: str | None = None,
 ) -> ThemePack:
     raw_text = input_path.read_text(encoding="utf-8")
 
-    if mode == "live":
-        cfg = get_settings()
-        if cfg.llm_mode != "live":
-            raise RuntimeError("Live mode requested but valid UEDU_API_KEY / LLM_MODE=live is not configured.")
-        llm = OpenAIUeduProvider(cfg.uedu_base_url, cfg.uedu_api_key, cfg.uedu_model)
-    else:
-        llm = MockLLMProvider()
+    cfg = get_settings()
+    target_profile = cfg.llm_profile if profile == "auto" else profile
+    overrides: dict[str, str] = {}
+    if target_profile == "ollama":
+        if model:
+            overrides["ollama_model"] = model
+        if base_url:
+            overrides["ollama_base_url"] = base_url
+    elif target_profile == "uedu":
+        if model:
+            overrides["uedu_model"] = model
+        if base_url:
+            overrides["uedu_base_url"] = base_url
+
+    if profile != "auto" or overrides:
+        cfg = cfg.with_runtime_llm(llm_profile=target_profile, **overrides)
+
+    llm = build_llm_provider(cfg)
 
     draft_dict = await llm.generate_theme_draft(
         theme_id=theme_id,
@@ -64,11 +76,13 @@ def main() -> int:
     parser.add_argument("--author", type=str, default="待補作者", help="Author name")
     parser.add_argument("--output", type=Path, required=True, help="Output theme.json path")
     parser.add_argument(
-        "--mode",
-        choices=["mock", "live"],
-        default=os.getenv("LLM_MODE", "mock"),
-        help="Use offline mock segmenter or live Uedu LLM",
+        "--profile",
+        choices=["auto", "ollama", "uedu", "mock"],
+        default="auto",
+        help="LLM profile to use (auto follows current .env / config)",
     )
+    parser.add_argument("--model", type=str, default=None, help="Optional model override for ollama/uedu")
+    parser.add_argument("--base-url", type=str, default=None, help="Optional base URL override for ollama/uedu")
     args = parser.parse_args()
 
     pack = asyncio.run(
@@ -79,7 +93,9 @@ def main() -> int:
             source_work=args.source_work,
             author=args.author,
             output_path=args.output,
-            mode=args.mode,
+            profile=args.profile,
+            model=args.model,
+            base_url=args.base_url,
         )
     )
     print(

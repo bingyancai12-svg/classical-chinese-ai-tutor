@@ -54,13 +54,17 @@ function renderAnnotatedText(
   }> = [];
 
   for (const ann of segment.annotations) {
-    const idx = text.indexOf(ann.term);
-    if (idx === -1) continue;
-    const overlaps = matches.some(
-      (m) => !(idx + ann.term.length <= m.start || idx >= m.end)
-    );
-    if (!overlaps) {
-      matches.push({ start: idx, end: idx + ann.term.length, ann });
+    if (!ann.term) continue;
+    let searchFrom = 0;
+    while (searchFrom < text.length) {
+      const idx = text.indexOf(ann.term, searchFrom);
+      if (idx === -1) break;
+      const end = idx + ann.term.length;
+      const overlaps = matches.some((m) => !(end <= m.start || idx >= m.end));
+      if (!overlaps) {
+        matches.push({ start: idx, end, ann });
+      }
+      searchFrom = end;
     }
   }
 
@@ -212,16 +216,6 @@ export default function ClassicalStage({
             </div>
           </div>
         )}
-
-        {act.act_commentary && (
-          <div className="mt-2.5 rounded-lg border border-teal-200 bg-teal-50/70 p-2.5 text-xs text-teal-950">
-            <span className="font-semibold">📚 幕級賞析：</span>
-            {act.act_commentary.content}
-            <div className="mt-1 text-[11px] text-teal-700">
-              出處：{act.act_commentary.source}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Canonical Segments List */}
@@ -312,11 +306,6 @@ export default function ClassicalStage({
                   <p className="mt-2 text-[13px] leading-relaxed text-stone-800">
                     {activeAnn.ann.explanation}
                   </p>
-                  {activeAnn.ann.exam_tip && (
-                    <p className="mt-1.5 text-xs font-medium text-[#991b1b]">
-                      📌 學測延伸考點：{activeAnn.ann.exam_tip}
-                    </p>
-                  )}
                 </div>
               )}
 
@@ -326,16 +315,6 @@ export default function ClassicalStage({
                     語譯
                   </span>
                   {seg.modern_translation}
-                </div>
-              )}
-
-              {seg.commentary && (
-                <div className="mt-3 rounded-lg border border-teal-200 bg-teal-50/60 p-3 text-xs leading-relaxed text-teal-950">
-                  <span className="font-semibold">📖 名家賞析：</span>
-                  {seg.commentary.content}
-                  <div className="mt-1 text-[11px] font-medium text-teal-700">
-                    出處來源：{seg.commentary.source}
-                  </div>
                 </div>
               )}
             </article>

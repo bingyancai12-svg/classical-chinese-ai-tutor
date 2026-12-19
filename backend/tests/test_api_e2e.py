@@ -28,7 +28,7 @@ def test_quest_mode_full_progression_and_summary(client: TestClient) -> None:
     pid = prof["id"]
     assert prof["study_mode"] == "quest"
 
-    # Cannot jump to Act 2 in quest mode before passing Act 1 quiz
+    # Cannot jump to Act 2 in quest mode before completing Act 1 quest
     blocked = client.post(
         "/api/acts/advance",
         json={"profile_id": pid, "theme_id": "hongmenyan", "target_act": 2},
@@ -49,14 +49,22 @@ def test_quest_mode_full_progression_and_summary(client: TestClient) -> None:
     assert chat["quest_completed"] is True
     assert len(chat["cited_segments"]) >= 1
 
-    # Wrong answer first, then ask Tutor, then correct answers
+    # Completing Act 1 quest unlocks Act 2 immediately in quest mode
+    adv = client.post(
+        "/api/acts/advance",
+        json={"profile_id": pid, "theme_id": "hongmenyan", "target_act": 2},
+    )
+    assert adv.status_code == 200
+    assert adv.json()["current_act"] == 2
+
+    # Wrong answer first, then ask Tutor, then correct answer
     q1_wrong = client.post(
         "/api/quiz/submit",
         json={
             "profile_id": pid,
             "theme_id": "hongmenyan",
-            "quiz_id": "HMY-Q-1-1",
-            "selected_option_ids": ["B"],
+            "quiz_id": "HMY-Q-1-2",
+            "selected_option_ids": ["A"],
         },
     ).json()
     assert q1_wrong["is_correct"] is False
@@ -68,42 +76,31 @@ def test_quest_mode_full_progression_and_summary(client: TestClient) -> None:
             "theme_id": "hongmenyan",
             "act_number": 1,
             "question": "請解釋「王」跟「軍」的詞類活用",
-            "quiz_id": "HMY-Q-1-1",
+            "quiz_id": "HMY-Q-1-2",
         },
     ).json()
     assert "詞類活用" in tutor["reply"]
 
-    # Pass both Act 1 quizzes -> unlocks Act 2
-    assert client.post(
-        "/api/quiz/submit",
-        json={"profile_id": pid, "theme_id": "hongmenyan", "quiz_id": "HMY-Q-1-1", "selected_option_ids": ["A"]},
-    ).json()["is_correct"] is True
+    # Pass self-authored quiz
     assert client.post(
         "/api/quiz/submit",
         json={"profile_id": pid, "theme_id": "hongmenyan", "quiz_id": "HMY-Q-1-2", "selected_option_ids": ["B"]},
     ).json()["is_correct"] is True
 
-    adv = client.post(
-        "/api/acts/advance",
-        json={"profile_id": pid, "theme_id": "hongmenyan", "target_act": 2},
-    )
-    assert adv.status_code == 200
-    assert adv.json()["current_act"] == 2
-
-    # Submit a multi-select final quiz
-    multi = client.post(
+    # Submit a real CEEC final quiz (115 學測國綜 Q4)
+    final_q = client.post(
         "/api/quiz/submit",
         json={
             "profile_id": pid,
             "theme_id": "hongmenyan",
-            "quiz_id": "HMY-FINAL-2",
-            "selected_option_ids": ["A", "B", "C"],
+            "quiz_id": "CEEC-115-Q4",
+            "selected_option_ids": ["B"],
         },
     ).json()
-    assert multi["is_correct"] is True
+    assert final_q["is_correct"] is True
 
     summary = client.get(f"/api/summary/{pid}/hongmenyan").json()
-    assert summary["correct_quizzes"] == 3
+    assert summary["correct_quizzes"] == 2
     assert summary["overall_accuracy"] == 100.0
 
 

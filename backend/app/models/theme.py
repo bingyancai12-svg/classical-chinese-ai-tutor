@@ -36,7 +36,6 @@ class VocabAnnotation(BaseModel):
     reading: str | None = Field(default=None, description="重要破音字注音")
     category: AnnotationCategory
     explanation: str = Field(..., min_length=1)
-    exam_tip: str = Field(default="", description="學測延伸考點提醒")
 
 
 class SourcedCommentary(BaseModel):
@@ -236,6 +235,11 @@ class ThemePack(BaseModel):
                 if seg.id in segment_ids:
                     raise ValueError(f"Duplicate segment id: {seg.id}")
                 segment_ids.add(seg.id)
+                for ann in seg.annotations:
+                    if ann.term not in seg.classical_text:
+                        raise ValueError(
+                            f"Segment {seg.id} annotation term '{ann.term}' not found in classical_text"
+                        )
             for quiz in act.quizzes:
                 for sid in quiz.related_segment_ids:
                     if sid not in segment_ids:
@@ -249,9 +253,31 @@ class ThemePack(BaseModel):
                     raise ValueError(f"Final quiz {quiz.id} references unknown segment {sid}")
 
         if self.knowledge_graph:
+            valid_act_keys = {str(a.act_number) for a in self.acts}
             for edge in self.knowledge_graph.relations:
                 if edge.source_id not in char_ids or edge.target_id not in char_ids:
                     raise ValueError(
                         f"Relation {edge.id} references unknown character ({edge.source_id} -> {edge.target_id})"
                     )
+                for cid in edge.visible_to_character_ids:
+                    if cid != "*" and cid not in char_ids:
+                        raise ValueError(
+                            f"Relation {edge.id} visible_to_character_ids references unknown character {cid}"
+                        )
+            for act_key, facts_by_char in self.knowledge_graph.character_known_facts.items():
+                if act_key not in valid_act_keys:
+                    raise ValueError(
+                        f"character_known_facts references unknown act key '{act_key}'"
+                    )
+                for cid in facts_by_char:
+                    if cid not in char_ids:
+                        raise ValueError(
+                            f"character_known_facts act {act_key} references unknown character {cid}"
+                        )
+            for spoiler in self.knowledge_graph.forbidden_spoilers:
+                for cid in spoiler.visible_to_character_ids:
+                    if cid not in char_ids:
+                        raise ValueError(
+                            f"ForbiddenSpoiler {spoiler.id} visible_to_character_ids references unknown character {cid}"
+                        )
         return self

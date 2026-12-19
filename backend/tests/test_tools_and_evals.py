@@ -27,7 +27,7 @@ def test_author_theme_draft_creates_valid_themepack(tmp_path: Path) -> None:
             source_work="《蘇東坡全集》",
             author="蘇軾（北宋）",
             output_path=out_file,
-            mode="mock",
+            profile="mock",
         )
     )
     assert out_file.exists()

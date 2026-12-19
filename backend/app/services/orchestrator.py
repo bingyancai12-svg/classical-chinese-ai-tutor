@@ -223,6 +223,8 @@ class OrchestratorService:
 
         if draft.quest_satisfied and not already_done:
             progress.completed_quest_acts.append(act_number)
+            if progress.study_mode == "quest" and act_number < len(theme.acts):
+                progress.highest_unlocked_act = max(progress.highest_unlocked_act, act_number + 1)
         elif not quest_completed:
             off_turns += 1
             progress.off_target_turns_by_act[act_number] = off_turns
@@ -359,13 +361,13 @@ class OrchestratorService:
         is_correct = sorted(set(selected_option_ids)) == sorted(set(quiz.correct_option_ids))
         progress.quiz_results[quiz.id] = is_correct
 
-        # Check if all act quizzes for this act are answered correctly (or attempted) to advance
-        act = self._find_act(theme, act_number)
-        if act.quizzes and all(progress.quiz_results.get(q.id) is True for q in act.quizzes):
-            if act_number not in progress.passed_quiz_acts:
-                progress.passed_quiz_acts.append(act_number)
-            if act_number < len(theme.acts):
-                progress.highest_unlocked_act = max(progress.highest_unlocked_act, act_number + 1)
+        # Track per-act quiz completion if the act defines quizzes; inter-act unlocking
+        # in Quest Mode is driven solely by completed_quest_acts.
+        if act_number > 0:
+            act = self._find_act(theme, act_number)
+            if act.quizzes and all(progress.quiz_results.get(q.id) is True for q in act.quizzes):
+                if act_number not in progress.passed_quiz_acts:
+                    progress.passed_quiz_acts.append(act_number)
 
         self.storage.save_progress(progress)
 
@@ -403,7 +405,7 @@ class OrchestratorService:
         progress = self.storage.get_or_init_progress(profile_id, theme_id)
         if progress.study_mode == "quest" and target_act > progress.highest_unlocked_act:
             raise ValueError(
-                f"第 {target_act} 幕尚未解鎖，請先完成第 {progress.current_act} 幕之探索任務與檢核題。"
+                f"第 {target_act} 幕尚未解鎖，請先完成第 {progress.current_act} 幕之探索任務。"
             )
         progress.current_act = target_act
         if progress.study_mode == "free":

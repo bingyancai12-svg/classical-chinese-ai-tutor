@@ -130,10 +130,6 @@ async def run_evaluation() -> dict:
                 )
                 if res.quest_completed:
                     quest_hits += 1
-            # Reset quest progress and advance manually for next act eval
-            if act.act_number < len(theme.acts):
-                for q in act.quizzes:
-                    orch_mock.submit_quiz(quest_profile.id, "hongmenyan", q.id, q.correct_option_ids)
 
         # Off-target anti-stuck test (2 irrelevant turns should trigger hint)
         stuck_profile = storage.create_profile("eval-stuck")

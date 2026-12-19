@@ -589,11 +589,10 @@ class MockLLMProvider(LLMProvider):
             for ann in seg.annotations:
                 if ann.term in q:
                     reading_info = f"（讀音：{ann.reading}）" if ann.reading else ""
-                    tip_info = f"\n📌 學測考點提醒：{ann.exam_tip}" if ann.exam_tip else ""
                     return TutorDraft(
                         reply=(
                             f"同學問得很好！在原典「{seg.classical_text}」中，「**{ann.term}**」{reading_info}屬於【{ann.category}】。\n"
-                            f"👉 解析：{ann.explanation}{tip_info}"
+                            f"👉 解析：{ann.explanation}"
                         ),
                         cited_segment_ids=[seg.id],
                     )
@@ -951,9 +950,8 @@ class OpenAIUeduProvider(LLMProvider):
         for s in act.segments:
             for ann in s.annotations:
                 read_str = f"（音：{ann.reading}）" if ann.reading else ""
-                tip_str = f"｜考點：{ann.exam_tip}" if ann.exam_tip else ""
                 anns_lines.append(
-                    f"- [{s.id}] 「{ann.term}」{read_str}【{ann.category}】：{ann.explanation}{tip_str}"
+                    f"- [{s.id}] 「{ann.term}」{read_str}【{ann.category}】：{ann.explanation}"
                 )
         anns_block = "\n".join(anns_lines) or "（無額外詞註）"
 
@@ -1074,10 +1072,56 @@ class OpenAIUeduProvider(LLMProvider):
             "3. commentary 與 knowledge_graph 請設為 null。\n"
             f"JSON 範本：\n{skeleton_hint}"
         )
-        user_prompt = (
-            f"請為《{title}》（出處：{source_work}，作者：{author}，theme_id={theme_id}）生成主題包 JSON：\n\n{raw_text}"
-        )
-        data = await self._chat_json(system_prompt, user_prompt, temperature=0.2)
+        # Split very long classical texts by paragraph chunks so small-context models don't truncate JSON
+        max_chunk_chars = 3500
+        chunks: list[str] = []
+        if len(raw_text) > max_chunk_chars:
+            current_buf: list[str] = []
+            current_len = 0
+            for para in raw_text.splitlines():
+                p_len = len(para) + 1
+                if current_buf and current_len + p_len > max_chunk_chars:
+                    chunks.append("\n".join(current_buf))
+                    current_buf = [para]
+                    current_len = p_len
+                else:
+                    current_buf.append(para)
+                    current_len += p_len
+            if current_buf:
+                chunks.append("\n".join(current_buf))
+        else:
+            chunks = [raw_text]
+
+        merged_data: dict | None = None
+        for idx, chunk in enumerate(chunks, start=1):
+            chunk_note = (
+                f"（第 {idx}/{len(chunks)} 區段，僅就本段生成 acts）\n"
+                if len(chunks) > 1
+                else ""
+            )
+            user_prompt = (
+                f"請為《{title}》（出處：{source_work}，作者：{author}，theme_id={theme_id}）生成主題包 JSON：\n"
+                f"{chunk_note}\n{chunk}"
+            )
+            part = await self._chat_json(system_prompt, user_prompt, temperature=0.2)
+            if merged_data is None:
+                merged_data = part if isinstance(part, dict) else {}
+            elif isinstance(part, dict):
+                if isinstance(part.get("acts"), list):
+                    merged_data.setdefault("acts", [])
+                    if isinstance(merged_data["acts"], list):
+                        merged_data["acts"].extend(part["acts"])
+                if isinstance(part.get("characters"), list):
+                    existing_ids = {
+                        c.get("id")
+                        for c in merged_data.get("characters", [])
+                        if isinstance(c, dict)
+                    }
+                    for ch in part["characters"]:
+                        if isinstance(ch, dict) and ch.get("id") not in existing_ids:
+                            merged_data.setdefault("characters", []).append(ch)
+                            existing_ids.add(ch.get("id"))
+        data = merged_data or {}
 
         # Repair/backfill defaults safely if a small model omits or slightly formats fields
         fallback = await MockLLMProvider().generate_theme_draft(
@@ -1153,7 +1197,6 @@ def _sanitize_generated_theme(data: dict, fallback: dict) -> dict:
                             "reading": ann.get("reading"),
                             "category": cat,
                             "explanation": str(ann["explanation"]),
-                            "exam_tip": str(ann.get("exam_tip") or ""),
                         }
                     )
             clean_segs.append(
@@ -1247,8 +1290,46 @@ def _sanitize_generated_theme(data: dict, fallback: dict) -> dict:
         )
 
     data["acts"] = clean_acts
-    data["final_quizzes"] = []
-    data["knowledge_graph"] = None
+
+    # Preserve valid final_quizzes instead of unconditionally wiping them
+    clean_final_quizzes = []
+    for fq_idx, qz in enumerate(data.get("final_quizzes") or [], start=1):
+        if not isinstance(qz, dict) or not qz.get("prompt"):
+            continue
+        opts = [
+            {"id": str(o["id"]), "text": str(o["text"])}
+            for o in (qz.get("options") or [])
+            if isinstance(o, dict) and o.get("id") and o.get("text")
+        ]
+        if len(opts) < 2:
+            continue
+        opt_ids = {o["id"] for o in opts}
+        qtype = "multiple" if qz.get("question_type") == "multiple" else "single"
+        cids = [str(c) for c in (qz.get("correct_option_ids") or []) if str(c) in opt_ids]
+        if not cids:
+            cids = [opts[0]["id"]]
+        if qtype == "single":
+            cids = [cids[0]]
+        dim = qz.get("dimension") if qz.get("dimension") in _VALID_GSAT_DIMS else "情節因果與文意推論"
+        rel_ids = [str(sid) for sid in (qz.get("related_segment_ids") or []) if str(sid) in seen_seg_ids]
+        clean_final_quizzes.append(
+            {
+                "id": str(qz.get("id") or f"{fallback['theme_id'].upper()[:4]}-FQ-{fq_idx}"),
+                "scope": "final_synthesis",
+                "dimension": dim,
+                "question_type": qtype,
+                "prompt": str(qz["prompt"]),
+                "options": opts,
+                "correct_option_ids": cids,
+                "explanation": str(qz.get("explanation") or "請對照原典文意。"),
+                "related_segment_ids": rel_ids,
+            }
+        )
+    data["final_quizzes"] = clean_final_quizzes
+
+    # Preserve knowledge_graph if provided as a dict (validated by ThemePack.model_validate downstream)
+    if not isinstance(data.get("knowledge_graph"), dict):
+        data["knowledge_graph"] = None
     return data
 
 
