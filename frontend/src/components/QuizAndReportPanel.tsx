@@ -92,10 +92,12 @@ export function QuizPanel({
               quiz: q,
             }))
           ),
-          ...finalQuizzes.map((q) => ({
-            groupLabel: "全篇學測統整",
-            quiz: q,
-          })),
+          ...(act.act_number === allActs.length
+            ? finalQuizzes.map((q) => ({
+                groupLabel: "全篇學測統整",
+                quiz: q,
+              }))
+            : []),
         ];
 
   const solvedCount = displayedQuizzes.filter(

@@ -883,7 +883,6 @@ export default function LiteraryInteractivePage() {
                     sendingCharacterId={sendingCharacterId}
                     onSendMessage={handleSendCharacterMessage}
                     onCiteClick={handleCiteClick}
-                    onJumpToQuiz={() => setRightTab("quiz")}
                   />
                 )}
 

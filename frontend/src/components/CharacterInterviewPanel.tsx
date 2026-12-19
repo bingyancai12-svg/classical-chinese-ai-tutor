@@ -42,7 +42,7 @@ interface CharacterInterviewPanelProps {
   sendingCharacterId: string | null;
   onSendMessage: (message: string, characterId?: string) => Promise<void>;
   onCiteClick: (segmentId: string, actNumber: number) => void;
-  onJumpToQuiz: () => void;
+
 }
 
 export function mapStoredMessagesToChatItems(
@@ -88,7 +88,6 @@ export default function CharacterInterviewPanel({
   sendingCharacterId,
   onSendMessage,
   onCiteClick,
-  onJumpToQuiz,
 }: CharacterInterviewPanelProps) {
   const [input, setInput] = useState("");
   const chatBoxRef = useRef<HTMLDivElement | null>(null);
@@ -200,15 +199,7 @@ export default function CharacterInterviewPanel({
                 任務：{act.exploration_quest.title}
               </span>
             </div>
-            {questCompleted ? (
-              <button
-                type="button"
-                onClick={onJumpToQuiz}
-                className="shrink-0 rounded-full bg-teal-700 px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-xs hover:bg-teal-800 transition"
-              >
-                幕末小測驗 →
-              </button>
-            ) : (
+            {!questCompleted && (
               <span className="shrink-0 rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-semibold text-amber-950">
                 進行中
               </span>
