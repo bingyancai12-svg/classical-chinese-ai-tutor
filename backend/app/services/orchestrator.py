@@ -377,7 +377,10 @@ class OrchestratorService:
         progress = self.storage.get_or_init_progress(profile_id, theme_id)
 
         is_correct = sorted(set(selected_option_ids)) == sorted(set(quiz.correct_option_ids))
+        attempts = progress.quiz_attempts.get(quiz.id, 0) + 1
+        progress.quiz_attempts[quiz.id] = attempts
         progress.quiz_results[quiz.id] = is_correct
+        answer_revealed = is_correct or attempts >= 2
 
         # Track per-act quiz completion if the act defines quizzes; inter-act unlocking
         # in Quest Mode is driven solely by completed_quest_acts.
@@ -409,8 +412,10 @@ class OrchestratorService:
         return QuizSubmissionResponse(
             quiz_id=quiz.id,
             is_correct=is_correct,
-            correct_option_ids=quiz.correct_option_ids,
-            explanation=quiz.explanation,
+            attempts=attempts,
+            answer_revealed=answer_revealed,
+            correct_option_ids=quiz.correct_option_ids if answer_revealed else None,
+            explanation=quiz.explanation if answer_revealed else None,
             dimension=quiz.dimension,
             related_segments=related,
         )

@@ -60,6 +60,7 @@ class StorageService:
                     passed_quiz_acts TEXT NOT NULL DEFAULT '[]',
                     off_target_turns TEXT NOT NULL DEFAULT '{}',
                     quiz_results TEXT NOT NULL DEFAULT '{}',
+                    quiz_attempts TEXT NOT NULL DEFAULT '{}',
                     PRIMARY KEY (profile_id, theme_id),
                     FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE
                 );
@@ -86,6 +87,10 @@ class StorageService:
             if "free_highest_unlocked_act" not in columns:
                 conn.execute(
                     "ALTER TABLE progress ADD COLUMN free_highest_unlocked_act INTEGER NOT NULL DEFAULT 1"
+                )
+            if "quiz_attempts" not in columns:
+                conn.execute(
+                    "ALTER TABLE progress ADD COLUMN quiz_attempts TEXT NOT NULL DEFAULT '{}'"
                 )
             row = conn.execute(
                 "SELECT id FROM profiles WHERE id = ?", (DEFAULT_PROFILE_ID,)
@@ -173,8 +178,8 @@ class StorageService:
                 """
                 INSERT OR IGNORE INTO progress (
                     profile_id, theme_id, current_act, highest_unlocked_act,
-                    completed_quest_acts, passed_quiz_acts, off_target_turns, quiz_results
-                ) VALUES (?, ?, 1, 1, '[]', '[]', '{}', '{}')
+                    completed_quest_acts, passed_quiz_acts, off_target_turns, quiz_results, quiz_attempts
+                ) VALUES (?, ?, 1, 1, '[]', '[]', '{}', '{}', '{}')
                 """,
                 (profile_id, theme_id),
             )
@@ -200,6 +205,7 @@ class StorageService:
             passed_quiz_acts=json.loads(row["passed_quiz_acts"]),
             off_target_turns_by_act={int(k): int(v) for k, v in raw_turns.items()},
             quiz_results=json.loads(row["quiz_results"]),
+            quiz_attempts={k: int(v) for k, v in json.loads(row["quiz_attempts"]).items()},
         )
 
     def save_progress(self, state: ProgressStateOut) -> None:
@@ -215,7 +221,8 @@ class StorageService:
                     completed_quest_acts = ?,
                     passed_quiz_acts = ?,
                     off_target_turns = ?,
-                    quiz_results = ?
+                    quiz_results = ?,
+                    quiz_attempts = ?
                 WHERE profile_id = ? AND theme_id = ?
                 """,
                 (
@@ -225,6 +232,7 @@ class StorageService:
                     json.dumps(sorted(set(state.passed_quiz_acts))),
                     json.dumps({str(k): v for k, v in state.off_target_turns_by_act.items()}),
                     json.dumps(state.quiz_results),
+                    json.dumps(state.quiz_attempts),
                     state.profile_id,
                     state.theme_id,
                 ),

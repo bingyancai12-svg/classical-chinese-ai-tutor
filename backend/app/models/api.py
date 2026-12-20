@@ -117,8 +117,10 @@ class QuizSubmissionRequest(BaseModel):
 class QuizSubmissionResponse(BaseModel):
     quiz_id: str
     is_correct: bool
-    correct_option_ids: list[str]
-    explanation: str
+    attempts: int
+    answer_revealed: bool
+    correct_option_ids: list[str] | None = None
+    explanation: str | None = None
     dimension: GSATDimension
     related_segments: list[CitedSegmentOut]
 
@@ -139,6 +141,7 @@ class ProgressStateOut(BaseModel):
     passed_quiz_acts: list[int]
     off_target_turns_by_act: dict[int, int]
     quiz_results: dict[str, bool]
+    quiz_attempts: dict[str, int]
 
 
 class DimensionMastery(BaseModel):

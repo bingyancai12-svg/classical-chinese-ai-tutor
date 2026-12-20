@@ -57,8 +57,8 @@ def test_quest_mode_full_progression_and_summary(client: TestClient) -> None:
     assert adv.status_code == 200
     assert adv.json()["current_act"] == 2
 
-    # Wrong answer first, then ask Tutor, then correct answer
-    q1_wrong = client.post(
+    # 防抄捷徑：首次答錯只回「待訂正」，不亮正解
+    q1_wrong1 = client.post(
         "/api/quiz/submit",
         json={
             "profile_id": pid,
@@ -67,7 +67,27 @@ def test_quest_mode_full_progression_and_summary(client: TestClient) -> None:
             "selected_option_ids": ["A"],
         },
     ).json()
-    assert q1_wrong["is_correct"] is False
+    assert q1_wrong1["is_correct"] is False
+    assert q1_wrong1["attempts"] == 1
+    assert q1_wrong1["answer_revealed"] is False
+    assert q1_wrong1["correct_option_ids"] is None
+    assert q1_wrong1["explanation"] is None
+
+    # 第 2 次答錯才亮正解與解析
+    q1_wrong2 = client.post(
+        "/api/quiz/submit",
+        json={
+            "profile_id": pid,
+            "theme_id": "hongmenyan",
+            "quiz_id": "HMY-Q-1-2",
+            "selected_option_ids": ["C"],
+        },
+    ).json()
+    assert q1_wrong2["is_correct"] is False
+    assert q1_wrong2["attempts"] == 2
+    assert q1_wrong2["answer_revealed"] is True
+    assert q1_wrong2["correct_option_ids"] == ["B"]
+    assert q1_wrong2["explanation"]
 
     tutor = client.post(
         "/api/chat/tutor",
@@ -82,10 +102,13 @@ def test_quest_mode_full_progression_and_summary(client: TestClient) -> None:
     assert "詞類活用" in tutor["reply"]
 
     # Pass self-authored quiz
-    assert client.post(
+    q1_right = client.post(
         "/api/quiz/submit",
         json={"profile_id": pid, "theme_id": "hongmenyan", "quiz_id": "HMY-Q-1-2", "selected_option_ids": ["B"]},
-    ).json()["is_correct"] is True
+    ).json()
+    assert q1_right["is_correct"] is True
+    assert q1_right["attempts"] == 3
+    assert q1_right["answer_revealed"] is True
 
     # Submit a real CEEC final quiz (115 學測國綜 Q4)
     final_q = client.post(
@@ -98,10 +121,49 @@ def test_quest_mode_full_progression_and_summary(client: TestClient) -> None:
         },
     ).json()
     assert final_q["is_correct"] is True
+    assert final_q["attempts"] == 1
+    assert final_q["answer_revealed"] is True
 
     summary = client.get(f"/api/summary/{pid}/hongmenyan").json()
     assert summary["correct_quizzes"] == 2
     assert summary["overall_accuracy"] == 100.0
+
+
+def test_quiz_attempts_tracked_in_progress(client: TestClient) -> None:
+    prof = client.post("/api/profiles", json={"nickname": "計次驗證生"}).json()
+    pid = prof["id"]
+
+    first = client.post(
+        "/api/quiz/submit",
+        json={
+            "profile_id": pid,
+            "theme_id": "hongmenyan",
+            "quiz_id": "HMY-Q-1-1",
+            "selected_option_ids": ["D"],
+        },
+    ).json()
+    assert first["is_correct"] is False
+    assert first["attempts"] == 1
+    assert first["answer_revealed"] is False
+
+    prog = client.get(f"/api/progress/{pid}/hongmenyan").json()
+    assert prog["quiz_attempts"] == {"HMY-Q-1-1": 1}
+
+    second = client.post(
+        "/api/quiz/submit",
+        json={
+            "profile_id": pid,
+            "theme_id": "hongmenyan",
+            "quiz_id": "HMY-Q-1-1",
+            "selected_option_ids": ["D"],
+        },
+    ).json()
+    assert second["attempts"] == 2
+    assert second["answer_revealed"] is True
+
+    prog = client.get(f"/api/progress/{pid}/hongmenyan").json()
+    assert prog["quiz_attempts"] == {"HMY-Q-1-1": 2}
+    assert prog["quiz_results"]["HMY-Q-1-1"] is False
 
 
 def test_free_mode_and_profile_reset(client: TestClient) -> None:
@@ -439,6 +501,7 @@ def test_legacy_progress_db_migrates_and_persists(test_settings) -> None:
     prog = storage.get_or_init_progress(DEFAULT_PROFILE_ID, "hongmenyan")
     assert prog.current_act == 3
     assert prog.highest_unlocked_act == 3
+    assert prog.quiz_attempts == {}
 
     # "Refresh": re-instantiating on the same DB preserves state; free track starts fresh
     storage2 = StorageService(test_settings.db_path)
