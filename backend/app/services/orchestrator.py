@@ -298,17 +298,33 @@ class OrchestratorService:
     ) -> TutorChatResponse:
         theme = self.registry.get_theme(theme_id)
         act = self._find_act(theme, act_number)
-        epistemic = self.registry.build_epistemic_context(
+        epistemic = self.registry.build_tutor_context(
             theme=theme,
             act_number=act_number,
-            character_id=act.active_character_ids[0],
             query=question,
         )
+        raw_history = self.storage.list_chat_messages(
+            profile_id=profile_id,
+            theme_id=theme_id,
+            channel="tutor",
+            character_id="tutor",
+        )
+        # Isolate tutor conversation turns strictly to the current act (same rule as character chat)
+        history = [m for m in raw_history if int(m.get("act_number", 1)) == act_number]
 
         quiz_context: str | None = None
         if quiz_id:
             _, quiz = self._find_quiz(theme, quiz_id)
             quiz_context = f"題目：{quiz.prompt}｜考點維度：{quiz.dimension}｜標準詳解：{quiz.explanation}"
+
+        progress = self.storage.get_or_init_progress(profile_id, theme_id)
+        faq_context: str | None = None
+        if theme.final_quizzes and progress.highest_unlocked_act >= len(theme.acts):
+            faq_lines = [
+                f"- [{q.id}] 題目：{q.prompt}\n  正解：{','.join(q.correct_option_ids)}\n  解析：{q.explanation}"
+                for q in theme.final_quizzes
+            ]
+            faq_context = "\n".join(faq_lines)
 
         draft = await self.llm.generate_tutor_reply(
             theme=theme,
@@ -316,6 +332,8 @@ class OrchestratorService:
             epistemic=epistemic,
             question=question,
             quiz_context=quiz_context,
+            history=history,
+            faq_context=faq_context,
         )
         cited_segments, cite_status, _ = self._resolve_citations(
             draft.cited_segment_ids, epistemic

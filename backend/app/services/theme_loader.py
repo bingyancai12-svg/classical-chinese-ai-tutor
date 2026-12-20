@@ -188,3 +188,34 @@ class ThemeRegistry:
             known_facts=known_facts,
             forbidden_spoilers=forbidden_spoilers,
         )
+
+    def build_tutor_context(
+        self,
+        theme: ThemePack,
+        act_number: int,
+        query: str = "",
+    ) -> EpistemicContext:
+        """Assemble tutor context: all source text up to current act, without character-side filtering or spoilers."""
+        visible_segments: list[TextSegment] = []
+        segment_act_map: dict[str, int] = {}
+
+        for act in theme.acts:
+            if act.act_number > act_number:
+                continue
+            for seg in act.segments:
+                visible_segments.append(seg)
+                segment_act_map[seg.id] = act.act_number
+
+        retrieved_segments, strategy = self.retrieve_segments(visible_segments, query=query)
+
+        return EpistemicContext(
+            act_number=act_number,
+            character_id="tutor",
+            visible_segments=visible_segments,
+            segment_act_map=segment_act_map,
+            retrieved_segments=retrieved_segments,
+            retrieval_strategy=strategy,
+            visible_relations=self.visible_relations_for_stage(theme, act_number),
+            known_facts=[],
+            forbidden_spoilers=[],
+        )

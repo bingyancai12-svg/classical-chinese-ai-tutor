@@ -300,7 +300,7 @@ def test_openai_provider_prompts_and_json_cleanup() -> None:
     assert char_draft.quest_satisfied is False
 
     tutor_draft = asyncio.run(
-        provider.generate_tutor_reply(theme, act, "這句怎麼翻譯？", [act.segments[0]])
+        provider.generate_tutor_reply(theme, act, epistemic, "這句怎麼翻譯？")
     )
     assert "清晰條理的繁體中文導師解答" not in captured_calls[2]["messages"][0]["content"]
     assert tutor_draft.reply == "這裡說明詞性與語譯。」"

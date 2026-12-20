@@ -36,6 +36,12 @@ class TutorDraft:
     cited_segment_ids: list[str]
 
 
+TUTOR_OUT_OF_SCOPE_REPLY = (
+    "抱歉，這個問題超出本課原典、背景、角色心境與題目解析的範圍，我無法回答。"
+    "請改問與本課內容相關的問題。"
+)
+
+
 _SIMPLIFIED_TO_TRADITIONAL = str.maketrans(
     {
         "乌": "烏",
@@ -332,6 +338,8 @@ class LLMProvider(ABC):
         epistemic: EpistemicContext,
         question: str,
         quiz_context: str | None = None,
+        history: list[dict] | None = None,
+        faq_context: str | None = None,
     ) -> TutorDraft:
         ...
 
@@ -582,6 +590,8 @@ class MockLLMProvider(LLMProvider):
         epistemic: EpistemicContext,
         question: str,
         quiz_context: str | None = None,
+        history: list[dict] | None = None,
+        faq_context: str | None = None,
     ) -> TutorDraft:
         q = question.strip()
         # Match annotations in the current act first for ultra-accurate tutoring
@@ -941,13 +951,15 @@ class OpenAIUeduProvider(LLMProvider):
         epistemic: EpistemicContext,
         question: str,
         quiz_context: str | None = None,
+        history: list[dict] | None = None,
+        faq_context: str | None = None,
     ) -> TutorDraft:
         segs_block = "\n".join(
             f"- [{s.id}] {s.classical_text} ｜語譯：{s.modern_translation}"
-            for s in act.segments
+            for s in epistemic.visible_segments
         )
         anns_lines = []
-        for s in act.segments:
+        for s in epistemic.visible_segments:
             for ann in s.annotations:
                 read_str = f"（音：{ann.reading}）" if ann.reading else ""
                 anns_lines.append(
@@ -955,14 +967,40 @@ class OpenAIUeduProvider(LLMProvider):
                 )
         anns_block = "\n".join(anns_lines) or "（無額外詞註）"
 
+        background_block = (
+            f"作品：{theme.source_work}｜作者：{theme.author}｜時代：{theme.era}\n"
+            f"全篇主旨：{theme.summary}"
+        )
+        active_chars = [ch for ch in theme.characters if ch.id in act.active_character_ids]
+        chars_block = "\n".join(
+            f"- {ch.name}（{ch.camp}）：{ch.core_motivation}；性格：{ch.personality}"
+            for ch in active_chars
+        ) or "（本幕無登場角色）"
+        dialogue_lines = [
+            f"- {'學生' if m.get('role') == 'user' else '導師'}：{m.get('content', '')}"
+            for m in (history or [])
+        ]
+        dialogue_block = "\n".join(dialogue_lines) or "（本幕尚無對話）"
+
+        faq_section = (
+            f"【已解鎖學測檢核與自編題 FAQ】\n{faq_context}\n\n"
+            if faq_context
+            else ""
+        )
+
         system_prompt = (
             f"你是台灣高中學測國文專業導師，正在指導《{theme.title}》第 {act.act_number} 幕。\n"
             "【嚴格準確性要求】\n"
             "1. 請務必完全使用繁體中文、條理清晰作答，且「第 1 幕」「語譯」「詞性」等用語不可錯字。\n"
             "2. 解答字詞活用、讀音與典故時，**必須優先嚴格依據下方『已審校權威詞義解析』作答**（例如明確區分「名詞作動詞」與「使動用法」，不可自行顛倒詞性或竄改原文字句）。\n"
-            "3. 僅能引用下方原典片段 ID，不可編造不存在的古文句子。\n\n"
-            f"【本幕原典片段】\n{segs_block}\n\n"
+            "3. 僅能引用下方原典片段 ID，不可編造不存在的古文句子。\n"
+            f"4. **範疇限制**：你只能依據下方提供的原典、故事背景、角色目的與心境、已審校詞義解析、題目解析作答；若問題不在上述資料範圍內或資料沒有提及，請直接原樣回覆固定拒答句：「{TUTOR_OUT_OF_SCOPE_REPLY}」，絕不自行補充外部知識。\n\n"
+            f"【故事背景】\n{background_block}\n\n"
+            f"【當幕角色目的與心境】\n{chars_block}\n\n"
+            f"【當幕師生對話】\n{dialogue_block}\n\n"
+            f"【原典片段（歷史幕＋當幕）】\n{segs_block}\n\n"
             f"【已審校權威詞義與文法解析】\n{anns_block}\n\n"
+            f"{faq_section}"
             '只輸出純 JSON 物件（勿加格式說明或額外符號），欄位格式：{"reply": "...", "cited_segment_ids": ["..."]}'
         )
         user_prompt = f"學生問題：{question}"
