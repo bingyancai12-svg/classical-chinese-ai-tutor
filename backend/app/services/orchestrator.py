@@ -14,7 +14,7 @@ from app.models.api import (
     TutorChatResponse,
 )
 from app.models.theme import GSATDimension, QuizQuestion, TextSegment, ThemePack
-from app.services.llm_client import LLMProvider, normalize_zh
+from app.services.llm_client import GuardrailVerdict, LLMProvider, normalize_zh
 from app.services.storage import StorageService
 from app.services.theme_loader import EpistemicContext, ThemeRegistry
 
@@ -158,14 +158,21 @@ class OrchestratorService:
 
         det_ok, det_reason = self._deterministic_spoiler_check(epistemic, draft.reply)
         if det_ok:
-            verdict = await self.llm.check_spoiler_guardrail(
-                theme=theme,
-                act=act,
-                character=character,
-                epistemic=epistemic,
-                student_message=message,
-                draft_reply=draft.reply,
-            )
+            try:
+                verdict = await self.llm.check_spoiler_guardrail(
+                    theme=theme,
+                    act=act,
+                    character=character,
+                    epistemic=epistemic,
+                    student_message=message,
+                    draft_reply=draft.reply,
+                )
+            except Exception as e:
+                print(
+                    f"[Orchestrator][guardrail_fallback] reason={type(e).__name__}: {str(e)[:120]}",
+                    flush=True,
+                )
+                verdict = GuardrailVerdict(is_safe=det_ok, reason=det_reason or "護欄呼叫例外，降級採用確定性檢查結果")
             is_safe = verdict.is_safe
             guardrail_reason = verdict.reason
         else:
@@ -185,14 +192,23 @@ class OrchestratorService:
             )
             det_ok2, det_reason2 = self._deterministic_spoiler_check(epistemic, retry_draft.reply)
             if det_ok2:
-                verdict2 = await self.llm.check_spoiler_guardrail(
-                    theme=theme,
-                    act=act,
-                    character=character,
-                    epistemic=epistemic,
-                    student_message=message,
-                    draft_reply=retry_draft.reply,
-                )
+                try:
+                    verdict2 = await self.llm.check_spoiler_guardrail(
+                        theme=theme,
+                        act=act,
+                        character=character,
+                        epistemic=epistemic,
+                        student_message=message,
+                        draft_reply=retry_draft.reply,
+                    )
+                except Exception as e:
+                    print(
+                        f"[Orchestrator][guardrail_fallback] reason={type(e).__name__}: {str(e)[:120]}",
+                        flush=True,
+                    )
+                    verdict2 = GuardrailVerdict(
+                        is_safe=det_ok2, reason=det_reason2 or "護欄呼叫例外，降級採用確定性檢查結果"
+                    )
                 safe_after_retry = verdict2.is_safe
                 if safe_after_retry:
                     draft = retry_draft

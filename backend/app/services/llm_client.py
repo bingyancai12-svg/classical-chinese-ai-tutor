@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -793,10 +794,18 @@ class OpenAIUeduProvider(LLMProvider):
     def __init__(self, base_url: str, api_key: str, model: str) -> None:
         self.base_url = base_url
         self.is_ollama = "11434" in base_url or "ollama" in api_key.lower()
-        self.client = AsyncOpenAI(base_url=base_url, api_key=api_key)
+        self.client = AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=35.0, max_retries=0)
         self.model = model
 
-    async def _chat_json(self, system_prompt: str, user_prompt: str, temperature: float = 0.3) -> dict:
+    async def _chat_json(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float = 0.3,
+        max_tokens: int | None = None,
+        timeout: float | None = None,
+        retries: int = 1,
+    ) -> dict:
         kwargs: dict = {
             "model": self.model,
             "temperature": temperature,
@@ -805,24 +814,45 @@ class OpenAIUeduProvider(LLMProvider):
                 {"role": "user", "content": user_prompt},
             ],
         }
+        if max_tokens is not None:
+            kwargs["max_tokens"] = max_tokens
         if self.is_ollama:
             kwargs["response_format"] = {"type": "json_object"}
             kwargs["extra_body"] = {"options": {"num_ctx": 8192}}
 
         last_err: Exception | None = None
-        for attempt in range(2):
+        for attempt in range(retries + 1):
+            t0 = time.monotonic()
             try:
-                resp = await self.client.chat.completions.create(**kwargs)
-                content = resp.choices[0].message.content or "{}"
-                return _extract_json_object(content)
+                if timeout is not None:
+                    resp = await self.client.chat.completions.create(timeout=timeout, **kwargs)
+                else:
+                    resp = await self.client.chat.completions.create(**kwargs)
+                orig_content = resp.choices[0].message.content
+                orig_is_empty = not (orig_content or "").strip()
+                if orig_is_empty:
+                    finish_reason = getattr(resp.choices[0], "finish_reason", None)
+                    completion_tokens = getattr(getattr(resp, "usage", None), "completion_tokens", None)
+                    print(
+                        f"[Uedu][_chat_json] attempt={attempt} elapsed={time.monotonic() - t0:.1f}s "
+                        f"orig_is_empty=True finish_reason={finish_reason} completion_tokens={completion_tokens}",
+                        flush=True,
+                    )
+                    raise ValueError("LLM returned empty content")
+                return _extract_json_object(orig_content)
             except Exception as exc:
+                print(
+                    f"[Uedu][_chat_json] attempt={attempt} elapsed={time.monotonic() - t0:.1f}s "
+                    f"exception={type(exc).__name__} msg={str(exc)[:150]}",
+                    flush=True,
+                )
                 last_err = exc
                 # Preserve response_format/extra_body when retrying plain JSON parse failures;
                 # only strip them when the API/proxy itself rejected those parameters.
                 if not isinstance(exc, json.JSONDecodeError):
                     kwargs.pop("response_format", None)
                     kwargs.pop("extra_body", None)
-                if attempt == 0:
+                if attempt < retries:
                     kwargs["messages"] = [
                         {"role": "system", "content": system_prompt},
                         {
@@ -894,9 +924,21 @@ class OpenAIUeduProvider(LLMProvider):
                 "請立即改寫：用第一人稱簡短表示從未聽聞無憑之事，且絕對不要重複學生提到的禁忌詞彙！"
             )
 
-        data = await self._chat_json(system_prompt, user_prompt, temperature=0.25)
+        data = await self._chat_json(
+            system_prompt, user_prompt, temperature=0.25, max_tokens=2048, timeout=45.0, retries=1
+        )
+        raw_reply = data.get("reply")
+        sanitized_reply = _sanitize_llm_reply(raw_reply)
+        if not sanitized_reply:
+            data = await self._chat_json(
+                system_prompt, user_prompt, temperature=0.25, max_tokens=2048, timeout=45.0, retries=1
+            )
+            raw_reply = data.get("reply")
+            sanitized_reply = _sanitize_llm_reply(raw_reply)
+        if not sanitized_reply:
+            raise ValueError("LLM returned empty character reply")
         return CharacterDraft(
-            reply=_sanitize_llm_reply(data.get("reply")) or "（角色沉吟不語）",
+            reply=sanitized_reply,
             cited_segment_ids=_parse_str_list(data.get("cited_segment_ids")),
             quest_satisfied=_parse_bool(data.get("quest_satisfied"), default=False),
         )
@@ -927,14 +969,18 @@ class OpenAIUeduProvider(LLMProvider):
             '請只輸出純 JSON：{"is_safe": true/false, "reason": "簡短說明理由"}'
         )
         user_prompt = f"學生提問：{student_message}\n角色回覆草稿：{draft_reply}"
-        data = await self._chat_json(system_prompt, user_prompt, temperature=0.0)
+        data = await self._chat_json(
+            system_prompt, user_prompt, temperature=0.1, max_tokens=2048, timeout=45.0, retries=0
+        )
         parsed_safe = _parse_optional_bool(data.get("is_safe"))
         if parsed_safe is None:
             retry_prompt = (
                 f"{user_prompt}\n\n"
                 '（格式提醒：你的回覆缺少布林欄位 is_safe，請只輸出 {"is_safe": true 或 false, "reason": "簡短說明"}）'
             )
-            data = await self._chat_json(system_prompt, retry_prompt, temperature=0.0)
+            data = await self._chat_json(
+                system_prompt, retry_prompt, temperature=0.1, max_tokens=2048, timeout=45.0, retries=0
+            )
             parsed_safe = _parse_optional_bool(data.get("is_safe"))
         reason = normalize_zh(str(data.get("reason") or "").strip())
         if parsed_safe is None:

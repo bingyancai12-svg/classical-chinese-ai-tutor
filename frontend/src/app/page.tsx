@@ -376,8 +376,9 @@ export default function LiteraryInteractivePage() {
         selectedThemeId
       );
       setProgress(updatedProg);
-    } catch {
-      setErrorBanner("發送問題失敗，請再試一次。");
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      setErrorBanner(`發送問題失敗，請再試一次。（${detail}）`);
     } finally {
       setSendingCharacterId(null);
     }

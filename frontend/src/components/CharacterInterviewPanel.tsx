@@ -207,7 +207,7 @@ export default function CharacterInterviewPanel({
           </div>
           <p
             title={act.exploration_quest.description}
-            className="mt-1 line-clamp-1 text-[11px] text-[#4f4537]"
+            className="mt-1 text-[11px] text-[#4f4537]"
           >
             {act.exploration_quest.description}
           </p>
