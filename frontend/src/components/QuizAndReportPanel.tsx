@@ -37,6 +37,7 @@ interface QuizPanelProps {
   quizUnlocked: boolean;
   quizPassedForCurrentAct: boolean;
   quizResults: Record<string, boolean>;
+  quizAttempts: Record<string, number>;
   submissions: Record<string, QuizSubmissionResponse>;
   onSubmitQuiz: (
     quizId: string,
@@ -56,6 +57,7 @@ export function QuizPanel({
   quizUnlocked,
   quizPassedForCurrentAct,
   quizResults,
+  quizAttempts,
   submissions,
   onSubmitQuiz,
   onCiteClick,
@@ -100,6 +102,11 @@ export function QuizPanel({
   const solvedCount = displayedQuizzes.filter(
     ({ quiz }) => quizResults[quiz.id] === true
   ).length;
+
+  const actNumberBySegmentId = new Map<string, number>();
+  allActs.forEach((a) =>
+    a.segments.forEach((seg) => actNumberBySegmentId.set(seg.id, a.act_number))
+  );
 
   const toggleOption = (quiz: QuizQuestion, optId: string) => {
     setDraftSelections((prev) => {
@@ -186,6 +193,52 @@ export function QuizPanel({
         const recorded = quizResults[quiz.id];
         const showPersistedResult = !submission && recorded !== undefined;
         const isMultiple = quiz.question_type === "multiple";
+        const revealed = submission
+          ? submission.answer_revealed
+          : recorded === true ||
+            (recorded === false && (quizAttempts[quiz.id] ?? 0) >= 2);
+        const effectiveCorrectIds = submission
+          ? submission.correct_option_ids
+          : revealed
+            ? quiz.correct_option_ids
+            : null;
+        const panelTitle = submission
+          ? submission.is_correct
+            ? "✅ 回答正確！"
+            : submission.answer_revealed
+              ? `❌ 正確答案為 ${(
+                  submission.correct_option_ids ?? []
+                ).join("、")}（可直接修改選項再送出訂正）`
+              : "❌ 尚未答對，可修改選項再送出訂正"
+          : recorded === true
+            ? "✅ 回答正確！"
+            : revealed
+              ? `❌ 正確答案為 ${quiz.correct_option_ids.join(
+                  "、"
+                )}（可直接修改選項再送出訂正）`
+              : "❌ 尚未答對，可修改選項再送出訂正";
+        const panelExplanation = submission
+          ? submission.answer_revealed
+            ? submission.explanation
+            : null
+          : recorded === false && revealed
+            ? quiz.explanation
+            : null;
+        const relatedSegments: Array<{ id: string; act_number: number }> =
+          submission
+            ? submission.related_segments
+            : showPersistedResult
+              ? quiz.related_segment_ids
+                  .map((id) => {
+                    const actNumber = actNumberBySegmentId.get(id);
+                    return actNumber === undefined
+                      ? null
+                      : { id, act_number: actNumber };
+                  })
+                  .filter(
+                    (s): s is { id: string; act_number: number } => s !== null
+                  )
+              : [];
 
         return (
           <div
@@ -232,14 +285,14 @@ export function QuizPanel({
               {quiz.options.map((opt) => {
                 const isSelected = picked.includes(opt.id);
                 const isAnswer =
-                  submission?.correct_option_ids.includes(opt.id) ?? false;
+                  effectiveCorrectIds?.includes(opt.id) ?? false;
                 return (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => toggleOption(quiz, opt.id)}
                     className={`flex w-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs transition ${
-                      submission && isAnswer
+                      revealed && isAnswer
                         ? "border-teal-500 bg-teal-50/75 text-teal-950"
                         : isSelected
                         ? "border-[#991b1b] bg-red-50/60 text-[#1f1b16] ring-1 ring-[#991b1b]/30"
@@ -282,14 +335,16 @@ export function QuizPanel({
                 {submittingId === quiz.id ? "批改中..." : "送出對答案"}
               </button>
 
-              <button
-                type="button"
-                onClick={() => onAskTutorAboutQuiz(quiz)}
-                className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-900 hover:bg-teal-100 transition"
-              >
-                <GraduationCap className="h-3.5 w-3.5" />
-                問導師這題
-              </button>
+              {revealed && (
+                <button
+                  type="button"
+                  onClick={() => onAskTutorAboutQuiz(quiz)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-900 hover:bg-teal-100 transition"
+                >
+                  <GraduationCap className="h-3.5 w-3.5" />
+                  問導師這題
+                </button>
+              )}
             </div>
 
             {(submission || showPersistedResult) && (
@@ -300,21 +355,12 @@ export function QuizPanel({
                     : "border-rose-300 bg-rose-50/75 text-rose-950"
                 }`}
               >
-                <div className="font-bold">
-                  {(submission ? submission.is_correct : recorded)
-                    ? "✅ 回答正確！"
-                    : `❌ 正確答案為 ${(
-                        submission?.correct_option_ids ??
-                        quiz.correct_option_ids
-                      ).join("、")}（可直接修改選項再送出訂正）`}
-                </div>
-                <p className="mt-1">
-                  {submission?.explanation ?? quiz.explanation}
-                </p>
-                {submission && submission.related_segments.length > 0 && (
+                <div className="font-bold">{panelTitle}</div>
+                {panelExplanation && <p className="mt-1">{panelExplanation}</p>}
+                {relatedSegments.length > 0 && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
                     <span className="font-semibold">對照原典：</span>
-                    {submission.related_segments.map((seg) => (
+                    {relatedSegments.map((seg) => (
                       <button
                         key={seg.id}
                         type="button"

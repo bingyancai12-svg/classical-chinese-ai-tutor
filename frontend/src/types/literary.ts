@@ -160,6 +160,7 @@ export interface ProgressState {
   passed_quiz_acts: number[];
   off_target_turns_by_act: Record<string, number>;
   quiz_results: Record<string, boolean>;
+  quiz_attempts: Record<string, number>;
 }
 
 export interface CitedSegment {
@@ -210,8 +211,10 @@ export interface TutorChatResponse {
 export interface QuizSubmissionResponse {
   quiz_id: string;
   is_correct: boolean;
-  correct_option_ids: string[];
-  explanation: string;
+  attempts: number;
+  answer_revealed: boolean;
+  correct_option_ids: string[] | null;
+  explanation: string | null;
   dimension: GSATDimension;
   related_segments: CitedSegment[];
 }

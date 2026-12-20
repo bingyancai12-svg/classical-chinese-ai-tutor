@@ -484,7 +484,7 @@ export default function LiteraryInteractivePage() {
   const questCompleted = progress.completed_quest_acts.includes(
     currentActObj.act_number
   );
-  const quizUnlocked = progress.completed_quest_acts.includes(finalActNumber) || (progress.study_mode === "free" && hasEnteredFinalAct);
+  const quizUnlocked = progress.completed_quest_acts.includes(finalActNumber) || (progress.study_mode === "free" && (hasEnteredFinalAct || progress.highest_unlocked_act >= finalActNumber));
   const quizPassed = progress.passed_quiz_acts.includes(
     currentActObj.act_number
   );
@@ -913,6 +913,7 @@ export default function LiteraryInteractivePage() {
                     quizUnlocked={quizUnlocked}
                     quizPassedForCurrentAct={quizPassed}
                     quizResults={progress.quiz_results}
+                    quizAttempts={progress.quiz_attempts}
                     submissions={quizSubmissions}
                     onSubmitQuiz={handleSubmitQuiz}
                     onCiteClick={handleCiteClick}
