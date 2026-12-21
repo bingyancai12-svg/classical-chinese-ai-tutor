@@ -7,7 +7,6 @@ import {
   Check,
   ChevronDown,
   Compass,
-  Cpu,
   GraduationCap,
   Lock,
   MessageSquare,
@@ -377,8 +376,12 @@ export default function LiteraryInteractivePage() {
       );
       setProgress(updatedProg);
     } catch (err) {
+      setCharacterChats((prev) => ({
+        ...prev,
+        [chatKey]: (prev[chatKey] ?? []).filter((m) => m.id !== userItem.id),
+      }));
       const detail = err instanceof Error ? err.message : String(err);
-      setErrorBanner(`發送問題失敗，請再試一次。（${detail}）`);
+      setErrorBanner(`發送問題失敗，已還原訊息，請再試一次。（${detail}）`);
     } finally {
       setSendingCharacterId(null);
     }
@@ -429,7 +432,8 @@ export default function LiteraryInteractivePage() {
         },
       ]);
     } catch {
-      setErrorBanner("國文導師暫時無法回覆，請稍後重試。");
+      setTutorMessages((prev) => prev.filter((m) => m.id !== userMsg.id));
+      setErrorBanner("國文導師暫時無法回覆，已還原提問，請稍後重試。");
     } finally {
       setSendingTutor(false);
     }
@@ -496,9 +500,9 @@ export default function LiteraryInteractivePage() {
     <div className="min-h-screen pb-8 lg:flex lg:h-screen lg:flex-col lg:overflow-hidden lg:pb-0">
       {/* Clean Single-Row Production Header */}
       <header className="sticky top-0 z-30 shrink-0 border-b border-[#dfd2b9] bg-[#fffdf9]/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:flex-nowrap">
           {/* Brand + Theme Selector */}
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#991b1b] text-white shadow-xs">
                 <ScrollText className="h-5 w-5" />
@@ -537,7 +541,7 @@ export default function LiteraryInteractivePage() {
           </div>
 
           {/* Center Study Mode Segmented Switch */}
-          <div className="flex rounded-xl border border-[#d6c7aa] bg-[#f4ecdc] p-0.5 text-xs">
+          <div className="flex shrink-0 rounded-xl border border-[#d6c7aa] bg-[#f4ecdc] p-0.5 text-xs">
             <button
               type="button"
               title="每幕先完成角色探索與學測小檢核，依序解鎖下一幕"
@@ -567,7 +571,7 @@ export default function LiteraryInteractivePage() {
           </div>
 
           {/* Right Utilities: Guide button, Profile Dropdown, Settings Gear */}
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             {!showOnboarding && (
               <button
                 type="button"
@@ -649,34 +653,21 @@ export default function LiteraryInteractivePage() {
                     <RotateCcw className="h-3.5 w-3.5" />
                     重置此存檔的《{theme.title}》進度
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      setSettingsModalOpen(true);
+                    }}
+                    className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#d6c7aa] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#4a3f30] transition hover:bg-[#f6efe0]"
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                    教師／評審後台
+                  </button>
                 </div>
               )}
             </div>
-
-            {/* Settings, LLM Switcher & Inspector Gear */}
-            <button
-              type="button"
-              onClick={() => setSettingsModalOpen(true)}
-              title="切換 AI 模型引擎、系統設定與 AI 稽核開關"
-              className={`relative inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
-                inspectorEnabled
-                  ? "border-indigo-400 bg-indigo-50 text-indigo-900"
-                  : "border-[#d6c7aa] bg-white text-[#4a3f30] hover:bg-[#f6efe0]"
-              }`}
-            >
-              <Cpu className="h-3.5 w-3.5 text-[#991b1b]" />
-              <span className="hidden md:inline max-w-[110px] truncate font-semibold">
-                {llmConfig?.llm_profile === "ollama"
-                  ? `Ollama · ${llmConfig.active_model}`
-                  : llmConfig?.llm_profile === "uedu"
-                  ? `Uedu · ${llmConfig.active_model}`
-                  : "Mock 模擬"}
-              </span>
-              <Settings className="h-4 w-4" />
-              {inspectorEnabled && (
-                <span className="h-2 w-2 rounded-full bg-indigo-600" />
-              )}
-            </button>
           </div>
         </div>
       </header>
@@ -732,7 +723,7 @@ export default function LiteraryInteractivePage() {
             )}
 
             {/* Compact 5-Act Stepper matching left column width */}
-            <div className="shrink-0 rounded-2xl border border-[#dfd2b9] bg-[#fffdf9] px-3 py-2.5 shadow-xs">
+            <div className="shrink-0 rounded-2xl border border-[#dfd2b9] bg-[#fffdf9] px-2.5 py-2 shadow-xs">
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
                 {theme.acts.map((a) => {
                   const isCurrent = a.act_number === currentActObj.act_number;
@@ -752,7 +743,7 @@ export default function LiteraryInteractivePage() {
                       disabled={isLocked}
                       title={a.title}
                       onClick={() => handleSelectAct(a.act_number)}
-                      className={`group flex items-center gap-1.5 rounded-xl border px-2 py-1.5 text-left transition ${
+                      className={`group flex min-w-0 items-center gap-1.5 rounded-xl border px-2 py-1.5 text-left transition ${
                         isCurrent
                           ? "border-[#991b1b] bg-[#fef2f2]/90 shadow-xs ring-1 ring-[#991b1b]/20"
                           : isLocked
@@ -951,6 +942,8 @@ export default function LiteraryInteractivePage() {
         inspectorEnabled={inspectorEnabled}
         onToggleInspector={() => setInspectorEnabled((v) => !v)}
         onReopenGuide={handleReopenGuide}
+        profileId={activeProfileId}
+        themeId={selectedThemeId}
       />
     </div>
   );

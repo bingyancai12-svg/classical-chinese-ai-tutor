@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import re
 import time
@@ -41,6 +42,59 @@ TUTOR_OUT_OF_SCOPE_REPLY = (
     "抱歉，這個問題超出本課原典、背景、角色心境與題目解析的範圍，我無法回答。"
     "請改問與本課內容相關的問題。"
 )
+
+_call_log_collector: contextvars.ContextVar[list[dict] | None] = contextvars.ContextVar(
+    "_call_log_collector", default=None
+)
+_API_KEY_PATTERN = re.compile(
+    r"(sk-[A-Za-z0-9_\-]{12,}|Bearer\s+[A-Za-z0-9_\-\.]{12,}|AIza[0-9A-Za-z_\-]{20,})"
+)
+
+
+def redact_secrets(text: str, extra_secret: str | None = None) -> str:
+    """Mask API key / bearer token patterns so teacher logs never leak credentials."""
+    if not text:
+        return ""
+    cleaned = text
+    if extra_secret and len(extra_secret) >= 6:
+        cleaned = cleaned.replace(extra_secret, "[REDACTED]")
+    return _API_KEY_PATTERN.sub("[REDACTED]", cleaned)
+
+
+def set_call_log_collector(collector: list[dict] | None) -> contextvars.Token:
+    return _call_log_collector.set(collector)
+
+
+def reset_call_log_collector(token: contextvars.Token) -> None:
+    _call_log_collector.reset(token)
+
+
+def record_llm_call(
+    *,
+    stage: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    raw_response: str,
+    cleaned_response: str,
+    extra_secret: str | None = None,
+) -> None:
+    collector = _call_log_collector.get()
+    if collector is None:
+        return
+    raw_redacted = redact_secrets(raw_response, extra_secret)
+    cleaned_redacted = redact_secrets(cleaned_response, extra_secret)
+    collector.append(
+        {
+            "stage": stage,
+            "model": model,
+            "system_prompt": redact_secrets(system_prompt, extra_secret),
+            "user_prompt": redact_secrets(user_prompt, extra_secret),
+            "raw_response": raw_redacted,
+            "cleaned_response": cleaned_redacted,
+            "cleaned_diff": raw_redacted.strip() != cleaned_redacted.strip(),
+        }
+    )
 
 
 _SIMPLIFIED_TO_TRADITIONAL = str.maketrans(
@@ -839,7 +893,17 @@ class OpenAIUeduProvider(LLMProvider):
                         flush=True,
                     )
                     raise ValueError("LLM returned empty content")
-                return _extract_json_object(orig_content)
+                parsed = _extract_json_object(orig_content)
+                record_llm_call(
+                    stage=f"chat_json_attempt_{attempt}",
+                    model=self.model,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    raw_response=orig_content or "",
+                    cleaned_response=json.dumps(parsed, ensure_ascii=False),
+                    extra_secret=self.client.api_key,
+                )
+                return parsed
             except Exception as exc:
                 print(
                     f"[Uedu][_chat_json] attempt={attempt} elapsed={time.monotonic() - t0:.1f}s "

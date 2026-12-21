@@ -126,7 +126,11 @@ def test_quest_mode_full_progression_and_summary(client: TestClient) -> None:
 
     summary = client.get(f"/api/summary/{pid}/hongmenyan").json()
     assert summary["correct_quizzes"] == 2
-    assert summary["overall_accuracy"] == 100.0
+    assert summary["first_try_correct_quizzes"] == 2
+    assert "dimensions" not in summary
+    assert "overall_accuracy" not in summary
+    assert len(summary["character_dialogues"]) > 0
+    assert all("content" in m and "role" in m and "act_number" in m for m in summary["character_dialogues"])
 
 
 def test_quiz_attempts_tracked_in_progress(client: TestClient) -> None:
@@ -510,6 +514,34 @@ def test_legacy_progress_db_migrates_and_persists(test_settings) -> None:
     storage2.update_study_mode(DEFAULT_PROFILE_ID, "free")
     prog3 = storage2.get_or_init_progress(DEFAULT_PROFILE_ID, "hongmenyan")
     assert prog3.current_act == 1
+
+
+def test_teacher_llm_logs_and_secret_redaction(client: TestClient) -> None:
+    prof = client.post("/api/profiles", json={"nickname": "稽核驗證生"}).json()
+    pid = prof["id"]
+    fake_secret = "sk-test-secret-1234567890abcdef"
+    res = client.post(
+        "/api/chat/character",
+        json={
+            "profile_id": pid,
+            "theme_id": "hongmenyan",
+            "act_number": 1,
+            "character_id": "fan_zeng",
+            "message": f"曹無傷告密之事如何？測試遮罩 {fake_secret}",
+        },
+    )
+    assert res.status_code == 200
+
+    logs_res = client.get(f"/api/teacher/logs?profile_id={pid}&theme_id=hongmenyan")
+    assert logs_res.status_code == 200
+    logs = logs_res.json()
+    assert len(logs) == 1
+    entry = logs[0]
+    assert entry["channel"] == "character"
+    assert entry["character_id"] == "fan_zeng"
+    assert isinstance(entry["triggered_rules"], list)
+    assert entry["cleaned_reply"] == res.json()["reply"]
+    assert fake_secret not in str(entry)
 
 
 

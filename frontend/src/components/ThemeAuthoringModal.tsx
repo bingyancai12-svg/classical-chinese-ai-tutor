@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { literaryApi } from "@/lib/api";
 import type {
+  LLMAuditLog,
   LLMProfile,
   LLMRuntimeConfig,
   LLMRuntimeUpdatePayload,
@@ -30,6 +31,8 @@ interface SettingsAndGuideModalProps {
   inspectorEnabled: boolean;
   onToggleInspector: () => void;
   onReopenGuide: () => void;
+  profileId?: string;
+  themeId?: string;
 }
 
 const PROFILE_CARDS: Array<{
@@ -71,7 +74,13 @@ export default function SettingsAndGuideModal({
   inspectorEnabled,
   onToggleInspector,
   onReopenGuide,
+  profileId,
+  themeId,
 }: SettingsAndGuideModalProps) {
+  const [modalTab, setModalTab] = useState<"config" | "logs">("config");
+  const [teacherLogs, setTeacherLogs] = useState<LLMAuditLog[]>([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logsError, setLogsError] = useState<string | null>(null);
   const [selectedProfile, setSelectedProfile] = useState<LLMProfile>("mock");
   const [ollamaUrl, setOllamaUrl] = useState("http://127.0.0.1:11434/v1");
   const [ollamaModel, setOllamaModel] = useState("qwen2.5:3b");
@@ -95,6 +104,30 @@ export default function SettingsAndGuideModal({
     setSaveError(null);
     setDiscoverMsg(null);
   }, [open, llmConfig]);
+
+  const loadTeacherLogs = async () => {
+    setLogsLoading(true);
+    setLogsError(null);
+    try {
+      const data = await literaryApi.getTeacherLogs({
+        profile_id: profileId,
+        theme_id: themeId,
+        limit: 50,
+      });
+      setTeacherLogs(data);
+    } catch (err) {
+      setLogsError(err instanceof Error ? err.message : "讀取 Log 失敗");
+    } finally {
+      setLogsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (open && modalTab === "logs") {
+      void loadTeacherLogs();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, modalTab, profileId, themeId]);
 
   if (!open) return null;
 
@@ -163,8 +196,11 @@ export default function SettingsAndGuideModal({
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="h-5 w-5 text-[#991b1b]" />
             <h3 className="font-classical text-lg font-bold text-[#1f1b16]">
-              系統設定與 AI 引擎切換
+              教師／評審後台
             </h3>
+            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-800 border border-indigo-200">
+              僅限教師端
+            </span>
           </div>
           <button
             type="button"
@@ -175,6 +211,171 @@ export default function SettingsAndGuideModal({
           </button>
         </div>
 
+        <div className="mt-3 flex gap-1.5 rounded-xl border border-[#dfd2b9] bg-[#f4ecdc] p-1 text-xs">
+          <button
+            type="button"
+            onClick={() => setModalTab("config")}
+            className={`flex-1 rounded-lg px-3 py-1.5 font-semibold transition ${
+              modalTab === "config"
+                ? "bg-white text-[#991b1b] shadow-xs"
+                : "text-[#5c5346] hover:text-[#1f1b16]"
+            }`}
+          >
+            模型與主題設定
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalTab("logs")}
+            className={`flex-1 rounded-lg px-3 py-1.5 font-semibold transition ${
+              modalTab === "logs"
+                ? "bg-white text-[#991b1b] shadow-xs"
+                : "text-[#5c5346] hover:text-[#1f1b16]"
+            }`}
+          >
+            LLM Log 稽核
+          </button>
+        </div>
+
+        {modalTab === "logs" ? (
+          <div className="mt-4 space-y-3 text-xs text-[#463c2d]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#1f1b16]">
+                Prompt／Raw／清洗差異與規則命中紀錄（不含 API Key）
+              </span>
+              <button
+                type="button"
+                onClick={loadTeacherLogs}
+                disabled={logsLoading}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#d6c7aa] bg-white px-2.5 py-1 font-semibold hover:bg-[#fbf7ee] disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${logsLoading ? "animate-spin" : ""}`}
+                />
+                重新整理
+              </button>
+            </div>
+            {logsError && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-800">
+                {logsError}
+              </div>
+            )}
+            {!logsLoading && teacherLogs.length === 0 ? (
+              <div className="rounded-xl border border-[#e7dcc7] bg-[#fbf7ee] p-6 text-center text-[#7c6e59]">
+                目前尚無 LLM 稽核紀錄。
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {teacherLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="rounded-xl border border-[#dfd2b9] bg-[#fbf7ee] p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[#1f1b16]">
+                        #{log.id} · 第 {log.act_number} 幕 ·{" "}
+                        {log.channel === "character"
+                          ? `角色 (${log.character_id || "-"})`
+                          : "導師"}
+                      </span>
+                      <span className="font-mono text-[10px] text-[#6d5f4c]">
+                        {log.provider_mode} / {log.model} ·{" "}
+                        {log.created_at.slice(0, 19).replace("T", " ")}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {log.triggered_rules.length === 0 ? (
+                        <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-semibold text-teal-900">
+                          PASS（未觸發攔截）
+                        </span>
+                      ) : (
+                        log.triggered_rules.map((r, i) => (
+                          <span
+                            key={`${log.id}-r-${i}`}
+                            className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900"
+                          >
+                            {r}
+                          </span>
+                        ))
+                      )}
+                      {log.raw_reply !== log.cleaned_reply && (
+                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-900">
+                          清洗／護欄有差異
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div className="rounded-lg border border-[#e7dcc7] bg-white p-2">
+                        <div className="mb-1 text-[10px] font-bold text-[#6d5f4c]">
+                          原始回覆（Raw）
+                        </div>
+                        <p className="whitespace-pre-wrap text-[11px]">
+                          {log.raw_reply || "（空）"}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[#e7dcc7] bg-white p-2">
+                        <div className="mb-1 text-[10px] font-bold text-[#6d5f4c]">
+                          清洗後回覆（Cleaned）
+                        </div>
+                        <p className="whitespace-pre-wrap text-[11px]">
+                          {log.cleaned_reply || "（空）"}
+                        </p>
+                      </div>
+                    </div>
+                    {log.calls.length > 0 && (
+                      <div className="mt-2 space-y-1.5">
+                        {log.calls.map((c, ci) => (
+                          <details
+                            key={`${log.id}-c-${ci}`}
+                            className="rounded-lg border border-[#dfd2b9] bg-white px-2.5 py-1.5"
+                          >
+                            <summary className="cursor-pointer font-mono text-[10px] font-semibold text-indigo-900">
+                              呼叫明細：{c.stage}（
+                              {c.cleaned_diff ? "解析有清洗差異" : "一致"}）
+                            </summary>
+                            <div className="mt-1.5 space-y-1.5 text-[10px]">
+                              <div>
+                                <div className="font-bold text-[#5c5346]">
+                                  System Prompt
+                                </div>
+                                <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded bg-stone-50 p-1.5 font-mono">
+                                  {c.system_prompt}
+                                </pre>
+                              </div>
+                              <div>
+                                <div className="font-bold text-[#5c5346]">
+                                  User Prompt
+                                </div>
+                                <pre className="max-h-28 overflow-auto whitespace-pre-wrap rounded bg-stone-50 p-1.5 font-mono">
+                                  {c.user_prompt}
+                                </pre>
+                              </div>
+                              <div>
+                                <div className="font-bold text-[#5c5346]">
+                                  Raw Response
+                                </div>
+                                <pre className="max-h-28 overflow-auto whitespace-pre-wrap rounded bg-stone-50 p-1.5 font-mono">
+                                  {c.raw_response}
+                                </pre>
+                              </div>
+                              <div>
+                                <div className="font-bold text-[#5c5346]">
+                                  Cleaned JSON
+                                </div>
+                                <pre className="max-h-28 overflow-auto whitespace-pre-wrap rounded bg-stone-50 p-1.5 font-mono">
+                                  {c.cleaned_response}
+                                </pre>
+                              </div>
+                            </div>
+                          </details>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
         <div className="mt-4 space-y-5 text-sm leading-relaxed text-[#463c2d]">
           {/* Unified Runtime LLM Engine Switcher */}
           <form
@@ -477,6 +678,7 @@ python backend/tools/validate_theme.py themes/chibifu/theme.json`}
             </p>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

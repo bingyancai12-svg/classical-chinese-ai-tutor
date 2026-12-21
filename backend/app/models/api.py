@@ -144,12 +144,13 @@ class ProgressStateOut(BaseModel):
     quiz_attempts: dict[str, int]
 
 
-class DimensionMastery(BaseModel):
-    dimension: GSATDimension
-    attempted: int
-    correct: int
-    accuracy: float
-    status: Literal["尚未測驗", "待加強", "尚可", "精熟"]
+class CharacterDialogueRecord(BaseModel):
+    act_number: int
+    character_id: str | None = None
+    character_name: str | None = None
+    role: Literal["user", "assistant"]
+    content: str
+    created_at: str
 
 
 class SummaryReportOut(BaseModel):
@@ -161,16 +162,40 @@ class SummaryReportOut(BaseModel):
     total_quizzes: int
     attempted_quizzes: int
     correct_quizzes: int
-    overall_accuracy: float
-    dimensions: list[DimensionMastery]
-    recommended_review_acts: list[int]
-    tutor_summary: str
+    first_try_correct_quizzes: int
+    character_dialogues: list[CharacterDialogueRecord]
 
 
 class VisibleKnowledgeGraphOut(BaseModel):
     act_number: int
     nodes: list[CharacterProfile]
     edges: list[RelationEdge]
+
+
+class LLMCallTraceOut(BaseModel):
+    stage: str
+    model: str
+    system_prompt: str
+    user_prompt: str
+    raw_response: str
+    cleaned_response: str
+    cleaned_diff: bool = False
+
+
+class LLMAuditLogOut(BaseModel):
+    id: int
+    profile_id: str
+    theme_id: str
+    act_number: int
+    channel: str
+    character_id: str | None = None
+    provider_mode: str
+    model: str
+    calls: list[LLMCallTraceOut] = Field(default_factory=list)
+    triggered_rules: list[str] = Field(default_factory=list)
+    raw_reply: str = ""
+    cleaned_reply: str = ""
+    created_at: str
 
 
 class ThemeDetailOut(BaseModel):

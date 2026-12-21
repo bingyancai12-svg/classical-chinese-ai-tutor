@@ -77,6 +77,22 @@ class StorageService:
                     metadata_json TEXT NOT NULL DEFAULT '{}',
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS llm_audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    profile_id TEXT NOT NULL,
+                    theme_id TEXT NOT NULL,
+                    act_number INTEGER NOT NULL,
+                    channel TEXT NOT NULL,
+                    character_id TEXT,
+                    provider_mode TEXT NOT NULL,
+                    model TEXT NOT NULL DEFAULT '',
+                    calls_json TEXT NOT NULL DEFAULT '[]',
+                    triggered_rules_json TEXT NOT NULL DEFAULT '[]',
+                    raw_reply TEXT NOT NULL DEFAULT '',
+                    cleaned_reply TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
                 """
             )
             columns = {r["name"] for r in conn.execute("PRAGMA table_info(progress)")}
@@ -296,6 +312,84 @@ class StorageService:
                 "role": r["role"],
                 "content": r["content"],
                 "metadata": json.loads(r["metadata_json"]),
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+
+    def append_llm_audit_log(
+        self,
+        profile_id: str,
+        theme_id: str,
+        act_number: int,
+        channel: str,
+        character_id: str | None,
+        provider_mode: str,
+        model: str,
+        calls: list[dict],
+        triggered_rules: list[str],
+        raw_reply: str,
+        cleaned_reply: str,
+    ) -> int:
+        with self._conn() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO llm_audit_logs (
+                    profile_id, theme_id, act_number, channel, character_id,
+                    provider_mode, model, calls_json, triggered_rules_json,
+                    raw_reply, cleaned_reply, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    profile_id,
+                    theme_id,
+                    act_number,
+                    channel,
+                    character_id,
+                    provider_mode,
+                    model,
+                    json.dumps(calls, ensure_ascii=False),
+                    json.dumps(triggered_rules, ensure_ascii=False),
+                    raw_reply,
+                    cleaned_reply,
+                    _now_iso(),
+                ),
+            )
+            return int(cur.lastrowid or 0)
+
+    def list_llm_audit_logs(
+        self,
+        profile_id: str | None = None,
+        theme_id: str | None = None,
+        limit: int = 50,
+    ) -> list[dict]:
+        query = "SELECT * FROM llm_audit_logs WHERE 1=1"
+        params: list[object] = []
+        if profile_id:
+            query += " AND profile_id = ?"
+            params.append(profile_id)
+        if theme_id:
+            query += " AND theme_id = ?"
+            params.append(theme_id)
+        safe_limit = max(1, min(int(limit), 200))
+        query += " ORDER BY id DESC LIMIT ?"
+        params.append(safe_limit)
+        with self._conn() as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "profile_id": r["profile_id"],
+                "theme_id": r["theme_id"],
+                "act_number": r["act_number"],
+                "channel": r["channel"],
+                "character_id": r["character_id"],
+                "provider_mode": r["provider_mode"],
+                "model": r["model"],
+                "calls": json.loads(r["calls_json"]),
+                "triggered_rules": json.loads(r["triggered_rules_json"]),
+                "raw_reply": r["raw_reply"],
+                "cleaned_reply": r["cleaned_reply"],
                 "created_at": r["created_at"],
             }
             for r in rows

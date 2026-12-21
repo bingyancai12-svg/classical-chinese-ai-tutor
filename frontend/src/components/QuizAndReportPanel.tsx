@@ -3,12 +3,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Award,
-  BarChart3,
   BookMarked,
   Check,
   CheckCircle2,
   GraduationCap,
   Lock,
+  MessageSquare,
   Send,
   Sparkles,
   XCircle,
@@ -156,7 +156,7 @@ export function QuizPanel({
   return (
     <div className="space-y-4 overflow-y-auto max-h-[600px] pr-1">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e7dcc7] bg-[#fbf7ee] px-4 py-2.5 text-xs text-[#4f4537]">
-        <span>📖 學測檢核卷（涵蓋學測四大素養維度）</span>
+        <span>📖 學測檢核卷</span>
         <span className="rounded-full bg-white px-2.5 py-0.5 font-semibold text-[#6b4c24] border border-[#e2d6bf]">
           已完成 {solvedCount} / {displayedQuizzes.length} 題
         </span>
@@ -181,7 +181,7 @@ export function QuizPanel({
               onClick={onJumpToReport}
               className="rounded-lg bg-teal-700 px-3.5 py-1.5 font-semibold text-white hover:bg-teal-800 transition"
             >
-              查看完整學習診斷 →
+              查看通關結算 →
             </button>
           )}
         </div>
@@ -278,7 +278,7 @@ export function QuizPanel({
             </div>
 
             <p className="text-[13.5px] font-semibold leading-relaxed text-[#1f1b16]">
-              {quiz.prompt}
+              {renderRichBold(quiz.prompt)}
             </p>
 
             <div className="mt-3 space-y-2">
@@ -315,10 +315,10 @@ export function QuizPanel({
                       )}
                     </span>
                     <span className="leading-relaxed">
-                      {isMultiple && (
+                      {isMultiple && isSelected && (
                         <strong className="mr-1">{opt.id}.</strong>
                       )}
-                      {opt.text}
+                      {renderRichBold(opt.text)}
                     </span>
                   </button>
                 );
@@ -442,81 +442,70 @@ export function TutorAndSummaryPanel({
 
   return (
     <div className="flex flex-col gap-3">
-      {/* 4-Dimension GSAT Mastery Card */}
+      {/* Victory / Summary Screen (only 3 items: victory banner, first-try correct count, character dialogue review) */}
       {summary && (
         <div className="rounded-xl border border-[#dfd2b9] bg-[#fbf7ee] p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#1f1b16]">
-              <BarChart3 className="h-4 w-4 text-[#991b1b]" />
-              學測四大維度掌握度
-            </div>
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="rounded-full bg-white px-2.5 py-0.5 font-semibold text-[#4f4537] border border-[#e2d6bf]">
-                {summary.attempted_quizzes} / {summary.total_quizzes} 題
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-teal-700 px-2.5 py-0.5 font-semibold text-white">
-                <Award className="h-3 w-3" />
-                {summary.overall_accuracy}%
-              </span>
-            </div>
-          </div>
-
-          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {summary.dimensions.map((d) => (
-              <div
-                key={d.dimension}
-                className="rounded-lg border border-[#e7dcc7] bg-white p-2.5 text-xs"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[#1f1b16]">
-                    {d.dimension}
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      d.status === "精熟"
-                        ? "bg-teal-100 text-teal-900"
-                        : d.status === "尚可"
-                        ? "bg-amber-100 text-amber-900"
-                        : d.status === "待加強"
-                        ? "bg-rose-100 text-rose-900"
-                        : "bg-stone-100 text-stone-600"
-                    }`}
-                  >
-                    {d.status}
-                  </span>
-                </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#efe7d8]">
-                  <div
-                    className="h-full rounded-full bg-[#991b1b] transition-all"
-                    style={{ width: `${d.accuracy}%` }}
-                  />
-                </div>
-                <div className="mt-1 text-[10px] text-[#6d5f4c]">
-                  {d.correct} / {d.attempted} 題正確（{d.accuracy}%）
-                </div>
+          {summary.total_quizzes > 0 &&
+          summary.attempted_quizzes >= summary.total_quizzes ? (
+            <div className="rounded-lg border border-teal-400 bg-teal-50 px-3.5 py-3 text-center">
+              <div className="inline-flex items-center gap-1.5 text-sm font-bold text-teal-900">
+                <Award className="h-4 w-4 text-teal-700" />
+                🎉 恭喜通關！已完成本課全部流程
               </div>
-            ))}
-          </div>
-
-          <p className="mt-2.5 rounded-lg bg-white/95 px-3 py-2 text-xs leading-relaxed text-[#463c2d] border border-[#eae0ce]">
-            {summary.tutor_summary}
-          </p>
-
-          {summary.recommended_review_acts.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="font-semibold text-rose-800">建議複習：</span>
-              {summary.recommended_review_acts.map((aNum) => (
-                <button
-                  key={aNum}
-                  type="button"
-                  onClick={() => onJumpToAct(aNum)}
-                  className="rounded bg-rose-100 px-2 py-0.5 font-semibold text-rose-900 hover:bg-rose-200"
-                >
-                  回第 {aNum} 幕
-                </button>
-              ))}
+              <p className="mt-1 text-xs text-teal-800">
+                你已完成探索與全部學測檢核題。
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#1f1b16]">
+              <Award className="h-4 w-4 text-[#991b1b]" />
+              通關結算
             </div>
           )}
+
+          <div className="mt-2.5 flex items-center justify-between rounded-lg border border-[#e7dcc7] bg-white px-3 py-2 text-xs">
+            <span className="font-semibold text-[#4f4537]">
+              第一次答對題數
+            </span>
+            <span className="rounded-full bg-teal-700 px-2.5 py-0.5 font-bold text-white">
+              {summary.first_try_correct_quizzes} / {summary.total_quizzes} 題
+            </span>
+          </div>
+
+          <div className="mt-2.5 rounded-lg border border-[#e7dcc7] bg-white p-2.5">
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#1f1b16]">
+              <MessageSquare className="h-3.5 w-3.5 text-[#991b1b]" />
+              角色問答紀錄回顧（{summary.character_dialogues.length} 則）
+            </div>
+            {summary.character_dialogues.length === 0 ? (
+              <p className="text-[11px] text-[#7c6e59]">
+                目前尚無角色對話紀錄。
+              </p>
+            ) : (
+              <div className="max-h-[220px] space-y-1.5 overflow-y-auto pr-1">
+                {summary.character_dialogues.map((msg, idx) => (
+                  <div
+                    key={`${msg.act_number}-${idx}-${msg.created_at}`}
+                    className={`rounded-lg px-2.5 py-1.5 text-[11px] leading-relaxed ${
+                      msg.role === "user"
+                        ? "bg-[#f6efe2] text-[#3d3428]"
+                        : "border border-[#e7dcc7] bg-[#fffdf9] text-[#1f1b16]"
+                    }`}
+                  >
+                    <div className="mb-0.5 flex items-center justify-between text-[10px] font-semibold text-[#6d5f4c]">
+                      <span>
+                        第 {msg.act_number} 幕 ·{" "}
+                        {msg.role === "user"
+                          ? "你"
+                          : msg.character_name || msg.character_id || "角色"}
+                      </span>
+                    </div>
+                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

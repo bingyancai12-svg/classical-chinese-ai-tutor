@@ -1,5 +1,6 @@
 import type {
   CharacterChatResponse,
+  LLMAuditLog,
   LLMRuntimeConfig,
   LLMRuntimeUpdatePayload,
   OllamaModelsResponse,
@@ -146,4 +147,18 @@ export const literaryApi = {
         themeId
       )}`
     ),
+  getTeacherLogs: (params?: {
+    profile_id?: string;
+    theme_id?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.profile_id) qs.set("profile_id", params.profile_id);
+    if (params?.theme_id) qs.set("theme_id", params.theme_id);
+    if (params?.limit) qs.set("limit", String(params.limit));
+    const query = qs.toString();
+    return apiFetch<LLMAuditLog[]>(
+      `/api/teacher/logs${query ? `?${query}` : ""}`
+    );
+  },
 };

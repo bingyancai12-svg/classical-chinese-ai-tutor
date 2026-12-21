@@ -36,7 +36,7 @@ Next.js 前端（:3000）經 `/api/*` rewrite 呼叫 FastAPI 後端（:8000）�
 
 ## 3. 後端 API 端點速查
 
-全部定義在 `backend/app/routers/api.py`（前綴 `/api`）：`health`、`settings/llm`、`settings/ollama/models`、`themes`（含 `reload`）、`profiles`（含 `mode`、`reset`）、`progress`、`chat/history`、`chat/character`、`chat/tutor`、`quiz/submit`、`acts/advance`、`summary`。需要參數細節時再 grep。
+全部定義在 `backend/app/routers/api.py`（前綴 `/api`）：`health`、`settings/llm`、`settings/ollama/models`、`themes`（含 `reload`）、`profiles`（含 `mode`、`reset`）、`progress`、`chat/history`、`chat/character`、`chat/tutor`、`quiz/submit`、`acts/advance`、`summary`、`teacher/logs`。需要參數細節時再 grep。
 
 ## 4. 常用指令（Windows PowerShell）
 

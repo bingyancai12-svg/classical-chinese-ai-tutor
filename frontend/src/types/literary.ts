@@ -219,12 +219,13 @@ export interface QuizSubmissionResponse {
   related_segments: CitedSegment[];
 }
 
-export interface DimensionMastery {
-  dimension: GSATDimension;
-  attempted: number;
-  correct: number;
-  accuracy: number;
-  status: "尚未測驗" | "待加強" | "尚可" | "精熟";
+export interface CharacterDialogueRecord {
+  act_number: number;
+  character_id: string | null;
+  character_name: string | null;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
 }
 
 export interface SummaryReport {
@@ -236,10 +237,34 @@ export interface SummaryReport {
   total_quizzes: number;
   attempted_quizzes: number;
   correct_quizzes: number;
-  overall_accuracy: number;
-  dimensions: DimensionMastery[];
-  recommended_review_acts: number[];
-  tutor_summary: string;
+  first_try_correct_quizzes: number;
+  character_dialogues: CharacterDialogueRecord[];
+}
+
+export interface LLMCallTrace {
+  stage: string;
+  model: string;
+  system_prompt: string;
+  user_prompt: string;
+  raw_response: string;
+  cleaned_response: string;
+  cleaned_diff: boolean;
+}
+
+export interface LLMAuditLog {
+  id: number;
+  profile_id: string;
+  theme_id: string;
+  act_number: number;
+  channel: string;
+  character_id: string | null;
+  provider_mode: string;
+  model: string;
+  calls: LLMCallTrace[];
+  triggered_rules: string[];
+  raw_reply: string;
+  cleaned_reply: string;
+  created_at: string;
 }
 
 export interface StoredChatMessage {

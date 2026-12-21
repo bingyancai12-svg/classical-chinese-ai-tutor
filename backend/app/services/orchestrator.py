@@ -4,27 +4,27 @@ from __future__ import annotations
 
 from app.models.api import (
     CharacterChatResponse,
+    CharacterDialogueRecord,
     CitedSegmentOut,
-    DimensionMastery,
     EpistemicFilterTrace,
     GuardrailAuditTrace,
+    LLMAuditLogOut,
     ProgressStateOut,
     QuizSubmissionResponse,
     SummaryReportOut,
     TutorChatResponse,
 )
-from app.models.theme import GSATDimension, QuizQuestion, TextSegment, ThemePack
-from app.services.llm_client import GuardrailVerdict, LLMProvider, normalize_zh
+from app.models.theme import QuizQuestion, TextSegment, ThemePack
+from app.services.llm_client import (
+    GuardrailVerdict,
+    LLMProvider,
+    normalize_zh,
+    redact_secrets,
+    reset_call_log_collector,
+    set_call_log_collector,
+)
 from app.services.storage import StorageService
 from app.services.theme_loader import EpistemicContext, ThemeRegistry
-
-
-ALL_GSAT_DIMENSIONS: list[GSATDimension] = [
-    "字詞活用與一詞多義",
-    "成語典故與修辭",
-    "人物性格與敘事筆法",
-    "情節因果與文意推論",
-]
 
 
 class OrchestratorService:
@@ -142,95 +142,117 @@ class OrchestratorService:
         history = [m for m in raw_history if int(m.get("act_number", 1)) == act_number]
 
         # Generate initial draft
-        draft = await self.llm.generate_character_reply(
-            theme=theme,
-            act=act,
-            character=character,
-            epistemic=epistemic,
-            student_message=message,
-            history=history,
-        )
-
-        # Stage 2 Guardrail: deterministic keyword check + AI spoiler critic (retry at most once)
-        retry_count = 0
-        guardrail_status = "PASS"
-        guardrail_reason = ""
-
-        det_ok, det_reason = self._deterministic_spoiler_check(epistemic, draft.reply)
-        if det_ok:
-            try:
-                verdict = await self.llm.check_spoiler_guardrail(
-                    theme=theme,
-                    act=act,
-                    character=character,
-                    epistemic=epistemic,
-                    student_message=message,
-                    draft_reply=draft.reply,
-                )
-            except Exception as e:
-                print(
-                    f"[Orchestrator][guardrail_fallback] reason={type(e).__name__}: {str(e)[:120]}",
-                    flush=True,
-                )
-                verdict = GuardrailVerdict(is_safe=det_ok, reason=det_reason or "護欄呼叫例外，降級採用確定性檢查結果")
-            is_safe = verdict.is_safe
-            guardrail_reason = verdict.reason
-        else:
-            is_safe = False
-            guardrail_reason = det_reason
-
-        if not is_safe:
-            retry_count = 1
-            retry_draft = await self.llm.generate_character_reply(
+        call_collector: list[dict] = []
+        collector_token = set_call_log_collector(call_collector)
+        triggered_rules: list[str] = []
+        try:
+            draft = await self.llm.generate_character_reply(
                 theme=theme,
                 act=act,
                 character=character,
                 epistemic=epistemic,
                 student_message=message,
                 history=history,
-                retry_feedback=guardrail_reason,
             )
-            det_ok2, det_reason2 = self._deterministic_spoiler_check(epistemic, retry_draft.reply)
-            if det_ok2:
+            initial_raw_reply = draft.reply
+
+            # Stage 2 Guardrail: deterministic keyword check + AI spoiler critic (retry at most once)
+            retry_count = 0
+            guardrail_status = "PASS"
+            guardrail_reason = ""
+
+            det_ok, det_reason = self._deterministic_spoiler_check(epistemic, draft.reply)
+            if det_ok:
                 try:
-                    verdict2 = await self.llm.check_spoiler_guardrail(
+                    verdict = await self.llm.check_spoiler_guardrail(
                         theme=theme,
                         act=act,
                         character=character,
                         epistemic=epistemic,
                         student_message=message,
-                        draft_reply=retry_draft.reply,
+                        draft_reply=draft.reply,
                     )
                 except Exception as e:
                     print(
                         f"[Orchestrator][guardrail_fallback] reason={type(e).__name__}: {str(e)[:120]}",
                         flush=True,
                     )
-                    verdict2 = GuardrailVerdict(
-                        is_safe=det_ok2, reason=det_reason2 or "護欄呼叫例外，降級採用確定性檢查結果"
-                    )
-                safe_after_retry = verdict2.is_safe
-                if safe_after_retry:
-                    draft = retry_draft
-                    guardrail_status = "RETRIED_AND_FIXED"
-                else:
-                    guardrail_reason = verdict2.reason
+                    triggered_rules.append(f"GUARDRAIL_CALL_FALLBACK:{type(e).__name__}")
+                    verdict = GuardrailVerdict(is_safe=det_ok, reason=det_reason or "護欄呼叫例外，降級採用確定性檢查結果")
+                is_safe = verdict.is_safe
+                guardrail_reason = verdict.reason
+                if not is_safe:
+                    triggered_rules.append(f"AI_GUARDRAIL_BLOCK:{guardrail_reason}")
             else:
-                safe_after_retry = False
-                guardrail_reason = det_reason2
+                is_safe = False
+                guardrail_reason = det_reason
+                triggered_rules.append(f"DETERMINISTIC_SPOILER:{det_reason}")
 
-            if not safe_after_retry:
-                guardrail_status = "BLOCKED_FALLBACK"
-                draft.reply = (
-                    f"（Guardrail 安全護欄介入）此刻尚處第 {act.act_number} 幕時序，"
-                    f"{character.name}僅能就當前自身所知與可見事蹟作答，無法談及未知或後續之事。"
+            if not is_safe:
+                retry_count = 1
+                triggered_rules.append("RETRY_TRIGGERED")
+                retry_draft = await self.llm.generate_character_reply(
+                    theme=theme,
+                    act=act,
+                    character=character,
+                    epistemic=epistemic,
+                    student_message=message,
+                    history=history,
+                    retry_feedback=guardrail_reason,
                 )
-                draft.quest_satisfied = False
+                det_ok2, det_reason2 = self._deterministic_spoiler_check(epistemic, retry_draft.reply)
+                if det_ok2:
+                    try:
+                        verdict2 = await self.llm.check_spoiler_guardrail(
+                            theme=theme,
+                            act=act,
+                            character=character,
+                            epistemic=epistemic,
+                            student_message=message,
+                            draft_reply=retry_draft.reply,
+                        )
+                    except Exception as e:
+                        print(
+                            f"[Orchestrator][guardrail_fallback] reason={type(e).__name__}: {str(e)[:120]}",
+                            flush=True,
+                        )
+                        triggered_rules.append(f"GUARDRAIL_RETRY_FALLBACK:{type(e).__name__}")
+                        verdict2 = GuardrailVerdict(
+                            is_safe=det_ok2, reason=det_reason2 or "護欄呼叫例外，降級採用確定性檢查結果"
+                        )
+                    safe_after_retry = verdict2.is_safe
+                    if safe_after_retry:
+                        draft = retry_draft
+                        guardrail_status = "RETRIED_AND_FIXED"
+                        triggered_rules.append("GUARDRAIL_RETRIED_AND_FIXED")
+                    else:
+                        guardrail_reason = verdict2.reason
+                        triggered_rules.append(f"AI_GUARDRAIL_BLOCK_AFTER_RETRY:{guardrail_reason}")
+                else:
+                    safe_after_retry = False
+                    guardrail_reason = det_reason2
+                    triggered_rules.append(f"DETERMINISTIC_SPOILER_AFTER_RETRY:{det_reason2}")
+
+                if not safe_after_retry:
+                    guardrail_status = "BLOCKED_FALLBACK"
+                    triggered_rules.append("GUARDRAIL_BLOCKED_FALLBACK")
+                    draft.reply = (
+                        f"（Guardrail 安全護欄介入）此刻尚處第 {act.act_number} 幕時序，"
+                        f"{character.name}僅能就當前自身所知與可見事蹟作答，無法談及未知或後續之事。"
+                    )
+                    draft.quest_satisfied = False
+        finally:
+            reset_call_log_collector(collector_token)
 
         # Stage 1 Citation Validation
         cited_segments, cite_status, removed_ids = self._resolve_citations(
             draft.cited_segment_ids, epistemic
         )
+        if cite_status != "PASS":
+            triggered_rules.append(
+                f"CITATION_{cite_status}"
+                + (f":{','.join(removed_ids)}" if removed_ids else "")
+            )
 
         # Quest & anti-stuck turn tracking
         already_done = act_number in progress.completed_quest_acts
@@ -291,6 +313,20 @@ class OrchestratorService:
                 "audit_trace": audit_trace.model_dump(),
             },
         )
+        secret_key = getattr(getattr(self.llm, "client", None), "api_key", None)
+        self.storage.append_llm_audit_log(
+            profile_id=profile_id,
+            theme_id=theme_id,
+            act_number=act_number,
+            channel="character",
+            character_id=character_id,
+            provider_mode=self.llm.mode_name,
+            model=str(getattr(self.llm, "model", self.llm.mode_name)),
+            calls=call_collector,
+            triggered_rules=[redact_secrets(r, secret_key) for r in triggered_rules],
+            raw_reply=redact_secrets(initial_raw_reply, secret_key),
+            cleaned_reply=redact_secrets(draft.reply, secret_key),
+        )
 
         return CharacterChatResponse(
             character_id=character.id,
@@ -342,17 +378,42 @@ class OrchestratorService:
             ]
             faq_context = "\n".join(faq_lines)
 
-        draft = await self.llm.generate_tutor_reply(
-            theme=theme,
-            act=act,
-            epistemic=epistemic,
-            question=question,
-            quiz_context=quiz_context,
-            history=history,
-            faq_context=faq_context,
-        )
-        cited_segments, cite_status, _ = self._resolve_citations(
+        call_collector: list[dict] = []
+        collector_token = set_call_log_collector(call_collector)
+        try:
+            draft = await self.llm.generate_tutor_reply(
+                theme=theme,
+                act=act,
+                epistemic=epistemic,
+                question=question,
+                quiz_context=quiz_context,
+                history=history,
+                faq_context=faq_context,
+            )
+        finally:
+            reset_call_log_collector(collector_token)
+        cited_segments, cite_status, removed_ids = self._resolve_citations(
             draft.cited_segment_ids, epistemic
+        )
+        tutor_rules: list[str] = []
+        if cite_status != "PASS":
+            tutor_rules.append(
+                f"CITATION_{cite_status}"
+                + (f":{','.join(removed_ids)}" if removed_ids else "")
+            )
+        secret_key = getattr(getattr(self.llm, "client", None), "api_key", None)
+        self.storage.append_llm_audit_log(
+            profile_id=profile_id,
+            theme_id=theme_id,
+            act_number=act_number,
+            channel="tutor",
+            character_id="tutor",
+            provider_mode=self.llm.mode_name,
+            model=str(getattr(self.llm, "model", self.llm.mode_name)),
+            calls=call_collector,
+            triggered_rules=[redact_secrets(r, secret_key) for r in tutor_rules],
+            raw_reply=redact_secrets(draft.reply, secret_key),
+            cleaned_reply=redact_secrets(draft.reply, secret_key),
         )
 
         self.storage.append_chat_message(
@@ -456,84 +517,44 @@ class OrchestratorService:
         theme = self.registry.get_theme(theme_id)
         progress = self.storage.get_or_init_progress(profile_id, theme_id)
 
-        all_quizzes: list[tuple[int, QuizQuestion]] = []
+        all_quizzes: list[QuizQuestion] = []
         for a in theme.acts:
-            for q in a.quizzes:
-                all_quizzes.append((a.act_number, q))
-        for q in theme.final_quizzes:
-            all_quizzes.append((len(theme.acts), q))
+            all_quizzes.extend(a.quizzes)
+        all_quizzes.extend(theme.final_quizzes)
 
-        dim_stats: dict[GSATDimension, list[int]] = {d: [0, 0] for d in ALL_GSAT_DIMENSIONS}
-        weak_acts: set[int] = set()
         attempted = 0
         correct = 0
+        first_try_correct = 0
 
-        for act_num, quiz in all_quizzes:
+        for quiz in all_quizzes:
             if quiz.id in progress.quiz_results:
                 attempted += 1
-                dim_stats[quiz.dimension][0] += 1
                 if progress.quiz_results[quiz.id]:
                     correct += 1
-                    dim_stats[quiz.dimension][1] += 1
-                else:
-                    weak_acts.add(act_num)
+                    if progress.quiz_attempts.get(quiz.id) == 1:
+                        first_try_correct += 1
 
-        dimensions_out: list[DimensionMastery] = []
-        weak_dims: list[str] = []
-        untested_dims: list[str] = []
-        for dim in ALL_GSAT_DIMENSIONS:
-            att, cor = dim_stats[dim]
-            acc = round((cor / att) * 100, 1) if att > 0 else 0.0
-            if att == 0:
-                status = "尚未測驗"
-                untested_dims.append(dim)
-            elif acc >= 80.0:
-                status = "精熟"
-            elif acc >= 50.0:
-                status = "尚可"
-            else:
-                status = "待加強"
-                weak_dims.append(dim)
-            dimensions_out.append(
-                DimensionMastery(
-                    dimension=dim,
-                    attempted=att,
-                    correct=cor,
-                    accuracy=acc,
-                    status=status,  # type: ignore[arg-type]
-                )
-            )
-
-        overall_acc = round((correct / attempted) * 100, 1) if attempted > 0 else 0.0
         completed_acts = (
             len(progress.passed_quiz_acts)
             if progress.study_mode == "quest"
             else progress.highest_unlocked_act
         )
 
-        if attempted == 0:
-            tutor_summary = f"尚未作答《{theme.title}》學測檢核題，建議完成各幕任務或總測驗後查看個人化弱項診斷！"
-        elif weak_dims:
-            acts_str = "、".join(f"第 {a} 幕" for a in sorted(weak_acts)) or "相關段落"
-            extra = (
-                f"；另有【{'、'.join(untested_dims)}】尚未測驗。"
-                if untested_dims
-                else "。"
+        char_names = {c.id: c.name for c in theme.characters}
+        raw_dialogues = self.storage.list_chat_messages(
+            profile_id, theme_id, channel="character"
+        )
+        character_dialogues = [
+            CharacterDialogueRecord(
+                act_number=m["act_number"],
+                character_id=m["character_id"],
+                character_name=char_names.get(m["character_id"]) if m["character_id"] else None,
+                role=m["role"],
+                content=m["content"],
+                created_at=m["created_at"],
             )
-            tutor_summary = (
-                f"你在《{theme.title}》已完成 {attempted} 題（整體正確率 {overall_acc}%）。"
-                f"建議優先加強【{'、'.join(weak_dims)}】，可回頭重讀 {acts_str} 的高頻字詞解析或向導師提問釐清{extra}"
-            )
-        elif untested_dims:
-            tutor_summary = (
-                f"目前表現穩健！你在《{theme.title}》已作答 {attempted} 題（正確率 {overall_acc}%），"
-                f"尚有【{'、'.join(untested_dims)}】尚未測驗，完成後續幕次或總測驗即可獲得完整四維度診斷。"
-            )
-        else:
-            tutor_summary = (
-                f"表現極佳！你在《{theme.title}》完成 {attempted} 題且正確率達 {overall_acc}%，"
-                f"已全面涵蓋並紮實掌握四大高中學測國文維度。"
-            )
+            for m in raw_dialogues
+        ]
 
         return SummaryReportOut(
             profile_id=profile_id,
@@ -544,8 +565,19 @@ class OrchestratorService:
             total_quizzes=len(all_quizzes),
             attempted_quizzes=attempted,
             correct_quizzes=correct,
-            overall_accuracy=overall_acc,
-            dimensions=dimensions_out,
-            recommended_review_acts=sorted(weak_acts),
-            tutor_summary=tutor_summary,
+            first_try_correct_quizzes=first_try_correct,
+            character_dialogues=character_dialogues,
         )
+
+    def list_llm_audit_logs(
+        self,
+        profile_id: str | None = None,
+        theme_id: str | None = None,
+        limit: int = 50,
+    ) -> list[LLMAuditLogOut]:
+        rows = self.storage.list_llm_audit_logs(
+            profile_id=profile_id,
+            theme_id=theme_id,
+            limit=limit,
+        )
+        return [LLMAuditLogOut(**row) for row in rows]

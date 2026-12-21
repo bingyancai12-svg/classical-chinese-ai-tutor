@@ -12,6 +12,7 @@ from app.models.api import (
     ActAdvanceRequest,
     CharacterChatRequest,
     CharacterChatResponse,
+    LLMAuditLogOut,
     LLMRuntimeConfigOut,
     LLMRuntimeUpdateRequest,
     OllamaModelsOut,
@@ -340,3 +341,18 @@ def get_summary_report(
         return orchestrator.build_summary_report(profile_id, theme_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/teacher/logs", response_model=list[LLMAuditLogOut])
+def get_teacher_llm_logs(
+    profile_id: str | None = None,
+    theme_id: str | None = None,
+    limit: int = 50,
+    orchestrator: OrchestratorService = Depends(get_orchestrator),
+) -> list[LLMAuditLogOut]:
+    """Teacher/evaluator-only endpoint exposing prompts, raw/cleaned replies, and guardrail triggers."""
+    return orchestrator.list_llm_audit_logs(
+        profile_id=profile_id,
+        theme_id=theme_id,
+        limit=limit,
+    )
