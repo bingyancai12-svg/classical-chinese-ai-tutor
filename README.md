@@ -1,21 +1,24 @@
-# 典籍智境｜AI 文學角色互動與高中學測國文學習系統
+# AI 文學角色互動與高中學測國文學習系統
 
-以《史記·項羽本紀：鴻門宴》為首波示範，結合 **原典錨定（Source Text Grounding）**、**逐幕認知隔離 Multi-Agent**、**雙重防劇透護欄（Two-stage Guardrail）** 與 **高中學測四大素養題庫** 的互動文學學習系統；並採用分層宣告式主題包架構，可無需修改程式碼擴充其他古文作品。
+以《史記·項羽本紀：鴻門宴》為首波示範，結合 **原典錨定（Source Text Grounding）**、**逐幕認知隔離 Multi-Agent**、**雙重防劇透護欄（Two-stage Guardrail）**、**導師範疇限制與校訂 FAQ** 與 **學測檢核卷（CEEC 真題＋自編題）** 的互動文學學習系統；並採用分層宣告式主題包架構，可無需修改程式碼擴充其他古文作品。
 
 ---
 
 ## 核心特色與系統設計
 
-1. **原典主幹零改寫 × 視覺雙層標記**
-   - 左側舞台忠實呈現《史記》原典、白話語譯與點擊式詞義解析（一詞多義、詞類活用、成語典故、人物性格與敘事筆法）。
-   - 右側角色對話明確標註 `💬 AI 角色演繹`，強制綁定可點擊跳轉的原典段落編號（`[HMY-x-xx]`）。
-2. **雙學習模式切換**
-   - **🎯 任務引導模式**：每幕「原典閱讀 → 角色探索任務（含防卡關推薦提問卡與 2 輪未過自動提示）→ 幕末學測選擇題檢核」解鎖下一幕。
-   - **📖 自由探索模式**：全程無阻礙瀏覽五幕與隨時訪談全角色，隨時進行學測模擬總檢核卷。
-3. **逐幕認知隔離與雙重防劇透護欄**
+1. **原典主幹零改寫 × 一頁式雙欄介面**
+   - 左側舞台忠實呈現《史記》原典、白話語譯與點擊式詞義解析（62 條已匯入詞註／考點；賞析 `commentary` 與 `exam_tip` 已移除），並將幕次切換列收束至左側。
+   - 右側獨立捲動提供角色訪談、關係圖譜、學測檢核與導師診斷；角色對話明確標註 `💬 AI 角色演繹`，強制綁定可點擊跳轉的原典段落編號（`[HMY-x-xx]`）。
+2. **雙學習模式切換（幕次進度獨立記錄）**
+   - **闖關學習（任務引導模式）**：每幕「原典閱讀 → 完成當幕探索任務（`quest_satisfied`，含防卡關提示）」即可解鎖下一幕；各幕 `quizzes` 已清空，不再靠幕末選擇題解鎖。
+   - **自由探索模式**：全程無阻礙瀏覽五幕與隨時訪談全角色；闖關與自由模式各自的當前幕／最高解鎖幕於 SQLite `progress` 表分欄獨立記錄。
+   - **學測檢核卷與防抄捷徑**：題目集中於 `final_quizzes`（共 16 題＝3 題 CEEC 學測真題＋13 題 `【自編】`），依進度解鎖並可跨幕顯示；首次答錯僅提示待訂正並可重送，第 2 次答錯才揭露正解與「問導師這題」。
+3. **逐幕認知隔離、雙重防劇透護欄與導師獨立上下文**
+   - **角色訪談**：僅讀當幕對話歷史；依 `first_person_pronouns` 引導角色自稱，輸出經簡轉繁與 JSON 清洗。
    - **Stage 1（確定性程式核對）**：過濾或修正不存在或來自未來幕次的引用編號。
-   - **Stage 2（AI 守衛檢查）**：偵測跨陣營秘密（如項羽不知項伯私見張良）或未來史實劇透（如烏江自刎），違規即自動重試修正。
-   - **🔍 AI 稽核檢視開關**：預設隱藏保持介面純淨，展示或評審時可開啟檢視即時 Guardrail 與引用追蹤數據。
+   - **Stage 2（AI 守衛檢查）**：Fail-Closed 檢核跨陣營秘密或未來史實劇透，違規即自動重試修正。
+   - **導師模型**：獨立上下文（歷史幕＋當幕原文、故事背景、當幕角色目的心境、當幕師生對話，不硬借角色視角）；加註範疇限制與固定拒答常數（`TUTOR_OUT_OF_SCOPE_REPLY`），於到達或解鎖第 5 幕後注入 16 題校訂 FAQ 解析（切回前幕不回鎖）。
+   - **AI 稽核檢視開關**：預設隱藏保持介面純淨，展示或評審時可開啟檢視即時 Guardrail 與引用追蹤數據。
 4. **無改碼擴充其他主題**
    - 支援分層主題包 `themes/<theme_id>/theme.json`：必填核心僅須「分幕原文＋語譯＋注釋＋題庫」，`knowledge_graph`（動態人物關係圖）與 `commentary`（須附明確出處）為選填。
    - 內建 `backend/tools/author_theme.py` AI 輔助草稿建置工具與 `themes/_template/` 空白範本。
@@ -75,6 +78,8 @@ cd classical-chinese-ai-tutor
 
 ## 快速啟動（需開啟兩個終端機視窗）
 
+> Windows 使用者亦可直接執行根目錄的 `start.bat` 一鍵啟動前後端。
+
 ### 視窗 1：啟動後端（FastAPI，埠 `8000`）
 
 三種 AI 引擎（**本機 Ollama** / **學校 `.env` Uedu API** / **離線 Mock**）已統一為單一啟動參數 `--profile`，啟動後也可隨時在網頁右上角 `⚙` 設定面板熱切換，無須重啟後端：
@@ -114,38 +119,7 @@ $env:LLM_PROFILE="ollama"; backend\.venv\Scripts\python.exe -m uvicorn app.main:
 
 ---
 
-## 測試、驗證與評測指令
-
-> macOS / Linux 請將 `backend\.venv\Scripts\python.exe` 替換為 `backend/.venv/bin/python`，環境變數改用 `LLM_MODE=mock ...`。
-
-```powershell
-# 1. 驗證主題包結構與匯出 JSON Schema
-backend\.venv\Scripts\python.exe backend\tools\validate_theme.py themes\hongmenyan\theme.json
-
-# 2. 執行全套後端整合與防護單元測試（Mock 模式）
-$env:LLM_MODE="mock"; backend\.venv\Scripts\python.exe -m pytest backend\tests -v
-
-# 3. 執行離線自動化評測腳本（產生 evals/latest_report.json 與 latest_report.md）
-$env:LLM_MODE="mock"; backend\.venv\Scripts\python.exe backend\evals\run_eval.py
-
-# 4. 使用 AI 輔助建置工具生成新古文主題包草稿
-backend\.venv\Scripts\python.exe backend\tools\author_theme.py --input raw.txt --theme-id chibifu --title 赤壁賦 --output themes\chibifu\theme.json
-
-# 5. 前端型別與建置驗證
-cmd /c "cd /d frontend && npm run build"
-```
-
----
-
 ## 常見問題排除
 
 - **Windows PowerShell 執行 `npm` 出現「已停用指令碼」安全性錯誤**：請改用 `npm.cmd install` 或 `cmd /c "cd /d frontend && npm run dev"`。
 - **切換「本機 Ollama」無回應或找不到模型**：確認桌面 Ollama 服務已啟動且已完成 `ollama pull qwen2.5:3b`，或先在網頁右上角 `⚙` 切回「離線模擬驗證（Mock）」測試。
-
----
-
-## 專案文件與開發導覽
-
-- 架構訪談與設計決策：[design-decisions.md](design-decisions.md)
-- 系統模組地圖與開發規範：[AGENTS.md](AGENTS.md)
-- 主題包空白範本與格式說明：[themes/_template/README.md](themes/_template/README.md)
